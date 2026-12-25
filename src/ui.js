@@ -222,6 +222,16 @@ function updateCompareDiffStats() {
 
   if (LayerComparison.compareParser) {
     html = '<strong>File comparison</strong><br>' + html;
+
+    if (LayerComparison.compareFindingsSummary) {
+      const curFindings = [
+        ...(typeof motionAnalyzer !== 'undefined' ? motionAnalyzer.getFindings() : []),
+        ...(typeof flowAnalyzer !== 'undefined' ? flowAnalyzer.getFindings() : []),
+      ];
+      const curTotal = curFindings.length;
+      const cmpTotal = LayerComparison.compareFindingsSummary.total;
+      html += `<br>Motion/flow issues: ${curTotal} vs ${cmpTotal} (${sign(cmpTotal - curTotal)})`;
+    }
   }
 
   el.innerHTML = html;
