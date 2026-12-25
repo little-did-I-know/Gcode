@@ -1,7 +1,7 @@
 // Print Readiness Diagnostics Engine.
 // Scans analysis results and generates actionable warnings.
 
-const Diagnostics = {
+export const Diagnostics = {
   warnings: [],
 
   // Run after eager analysis (motion + flow)
