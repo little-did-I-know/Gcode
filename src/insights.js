@@ -1,4 +1,4 @@
-const Insights = {
+export const Insights = {
   items: [],
   _dismissed: {},
 
@@ -29,7 +29,8 @@ const Insights = {
 
     // Sort: critical > warning > info
     const order = { critical: 0, warning: 1, info: 2 };
-    this.items.sort((a, b) => (order[a.severity] || 2) - (order[b.severity] || 2));
+    // ?? (not ||) matters here: critical's rank is 0, which is falsy.
+    this.items.sort((a, b) => (order[a.severity] ?? 2) - (order[b.severity] ?? 2));
 
     // Cap at 10
     if (this.items.length > 10) this.items.length = 10;
