@@ -24,6 +24,7 @@ export class AnalysisManager {
   analyzeEager(layerMoves, profile) {
     this._statsCache = {};
     this._storedArgs = { layerMoves, profile };
+    this._analyzed.clear();
     for (const engine of this.engines) {
       if (this._eagerEngines.has(engine.name)) {
         engine.analyze(layerMoves, profile);
