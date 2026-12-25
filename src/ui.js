@@ -924,8 +924,14 @@ function renderMotionLegend() {
     `<option value="${val}"${colorMode === val ? ' selected' : ''}>${label}</option>`
   ).join('');
 
+  const scaleToggle = isHeatmap ? `<div class="view-toggle legend-scale-toggle" onclick="event.stopPropagation()" title="How heatmap colors are scaled">
+    <button class="${heatmapScaleMode === 'print' ? 'active' : ''}" onclick="setHeatmapScaleMode('print')">Print</button>
+    <button class="${heatmapScaleMode === 'layer' ? 'active' : ''}" onclick="setHeatmapScaleMode('layer')">Layer</button>
+  </div>` : '';
+
   let html = `<div class="legend-header" onclick="toggleMotionLegend()">
     <span class="legend-title">Color</span>
+    ${scaleToggle}
     <select onclick="event.stopPropagation()" onchange="event.stopPropagation(); setColorMode(this.value)" class="legend-mode-select">${modeSelect}</select>
     <span style="font-size:9px">${collapseIcon}</span>
   </div>`;

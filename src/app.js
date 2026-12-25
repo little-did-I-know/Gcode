@@ -128,7 +128,12 @@ let motionLegendShowAll = false;
 
 // Heatmap color mode: 'motion-type' | 'speed' | 'acceleration' | 'flow'
 let colorMode = 'motion-type';
-// Cached per-layer heatmap stats: { min, max, avg }
+// Heatmap color scale: 'print' (default) normalizes colors across the whole
+// file so the same color means the same value on every layer; 'layer'
+// normalizes within just the currently viewed layer.
+let heatmapScaleMode = 'print';
+// Cached heatmap stats: { min, max, avg }, keyed by layer number, or
+// '__print__' for the whole-file stats used by heatmapScaleMode 'print'.
 let heatmapLayerStats = {};
 
 // Simulation state
@@ -267,33 +272,51 @@ function getHeatmapValue(move, layerNum, moveIndex) {
   return 0;
 }
 
+function setHeatmapScaleMode(mode) {
+  if (mode !== 'print' && mode !== 'layer') return;
+  if (heatmapScaleMode === mode) return;
+  heatmapScaleMode = mode;
+  heatmapLayerStats = {};
+  if (typeof renderMotionLegend !== 'undefined') renderMotionLegend();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function getHeatmapLayerStats(layerNum) {
-  if (heatmapLayerStats[layerNum]) return heatmapLayerStats[layerNum];
+  const cacheKey = heatmapScaleMode === 'print' ? '__print__' : layerNum;
+  if (heatmapLayerStats[cacheKey]) return heatmapLayerStats[cacheKey];
+
   // Check if current mode is an engine overlay
   const engineOverlay = analysisManager.getSupportedOverlays().find(o => o.id === colorMode);
   if (engineOverlay) {
-    const stats = analysisManager.getOverlayStats(colorMode, layerNum, parser.layerMoves);
-    heatmapLayerStats[layerNum] = stats;
+    const stats = heatmapScaleMode === 'print'
+      ? analysisManager.getOverlayStatsGlobal(colorMode, parser.layerMoves)
+      : analysisManager.getOverlayStats(colorMode, layerNum, parser.layerMoves);
+    heatmapLayerStats[cacheKey] = stats;
     return stats;
   }
-  // Built-in modes
-  const moves = parser.layerMoves[layerNum];
-  if (!moves || moves.length === 0) return { min: 0, max: 1, avg: 0 };
+
+  // Built-in modes (speed / acceleration / flow): scan either just this
+  // layer, or every layer when scaling across the whole print.
+  const layerNums = heatmapScaleMode === 'print' ? Object.keys(parser.layerMoves) : [layerNum];
   let min = Infinity, max = -Infinity, sum = 0, count = 0;
-  for (let moveIndex = 0; moveIndex < moves.length; moveIndex++) {
-    const move = moves[moveIndex];
-    if (!move.extrude) continue;
-    const v = getHeatmapValue(move, layerNum, moveIndex);
-    if (v <= 0) continue;
-    if (v < min) min = v;
-    if (v > max) max = v;
-    sum += v;
-    count++;
+  for (const ln of layerNums) {
+    const moves = parser.layerMoves[ln];
+    if (!moves || moves.length === 0) continue;
+    for (let moveIndex = 0; moveIndex < moves.length; moveIndex++) {
+      const move = moves[moveIndex];
+      if (!move.extrude) continue;
+      const v = getHeatmapValue(move, Number(ln), moveIndex);
+      if (v <= 0) continue;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+      count++;
+    }
   }
   if (count === 0) return { min: 0, max: 1, avg: 0 };
   if (min === max) { min = 0; }
   const stats = { min, max, avg: sum / count };
-  heatmapLayerStats[layerNum] = stats;
+  heatmapLayerStats[cacheKey] = stats;
   return stats;
 }
 
