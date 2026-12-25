@@ -87,6 +87,28 @@ describe('AnalysisManager', () => {
     assert.strictEqual(stats.avg, 0.5);
   });
 
+  it('analyzeEager does not leave stale lazy-engine results marked analyzed after a file switch', () => {
+    const mgr = new AnalysisManager();
+    const eager = new MockEngine('motion', []);
+    const lazy = new MockEngine('structural', []);
+    mgr.register(eager);
+    mgr.register(lazy);
+    mgr.markEager('motion');
+
+    // File A: full analysis runs, including the lazy engine.
+    mgr.analyzeEager({ a: 1 }, {});
+    mgr.ensureEngine('structural');
+    assert.ok(mgr.isAnalyzed('structural'));
+
+    // File B replaces file A via the eager path only (as loadFile does).
+    lazy._analyzed = false;
+    mgr.analyzeEager({ b: 2 }, {});
+    assert.ok(!mgr.isAnalyzed('structural'), 'lazy engine must be re-analyzed for the new file, not served stale results');
+
+    mgr.ensureEngine('structural');
+    assert.ok(lazy._analyzed);
+  });
+
   it('clear resets all engines and caches', () => {
     const mgr = new AnalysisManager();
     const e = new MockEngine('a', [], [{ id: 'x', severity: 'info' }]);
