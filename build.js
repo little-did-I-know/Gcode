@@ -21,6 +21,7 @@ const FILES = [
   'print-conditions.js',
   'print-profile.js',
   'thermal-model.js',
+  'support-geometry.js',
   'motion-analyzer.js',
   'analysis-manager.js',        // NEW - no deps
   'structural-analyzer.js',     // NEW - depends on material-profiles
