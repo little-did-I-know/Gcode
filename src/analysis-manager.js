@@ -24,6 +24,7 @@ export class AnalysisManager {
   analyzeEager(layerMoves, profile) {
     this._statsCache = {};
     this._storedArgs = { layerMoves, profile };
+    this._analyzed.clear();
     for (const engine of this.engines) {
       if (this._eagerEngines.has(engine.name)) {
         engine.analyze(layerMoves, profile);
@@ -171,6 +172,32 @@ export class AnalysisManager {
       if (v > max) max = v;
       sum += v;
       count++;
+    }
+    if (count === 0) return { min: 0, max: 1, avg: 0 };
+    if (min === max) min = 0;
+    const stats = { min, max, avg: sum / count };
+    this._statsCache[key] = stats;
+    return stats;
+  }
+
+  // Same as getOverlayStats, but scanning every layer so the returned
+  // min/max/avg are comparable across the whole print, not just one layer.
+  getOverlayStatsGlobal(overlayId, layerMoves) {
+    const key = `${overlayId}-ALL`;
+    if (this._statsCache[key]) return this._statsCache[key];
+    let min = Infinity, max = -Infinity, sum = 0, count = 0;
+    for (const layerNum in layerMoves) {
+      const moves = layerMoves[layerNum];
+      if (!moves) continue;
+      for (let i = 0; i < moves.length; i++) {
+        if (!moves[i].extrude) continue;
+        const v = this.getOverlayValue(overlayId, Number(layerNum), i);
+        if (v <= 0) continue;
+        if (v < min) min = v;
+        if (v > max) max = v;
+        sum += v;
+        count++;
+      }
     }
     if (count === 0) return { min: 0, max: 1, avg: 0 };
     if (min === max) min = 0;

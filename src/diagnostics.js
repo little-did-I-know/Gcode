@@ -55,13 +55,22 @@ export const Diagnostics = {
       for (const group of groups) {
         const rangeStr = group.length === 1 ? `Layer ${group[0]}` : `Layers ${group[0]}-${group[group.length - 1]}`;
         const severity = group.length > 5 ? 'critical' : 'warning';
+        const startLayer = group[0], endLayer = group[group.length - 1];
         this._addWarning(
           'fast-layer-' + group[0],
           'Cooling',
           severity,
           `${rangeStr}: layer time under ${minTime}s minimum`,
           group,
-          { type: 'navigate', label: 'Show in viewer', fn: () => { selectLayer(group[0]); } }
+          { type: 'modify', label: 'Boost fan to 100%', fn: () => {
+            if (typeof fanProfileEngine !== 'undefined') {
+              fanProfileEngine.addRule({ type: 'layer-range', startLayer, endLayer, channel: 0, speed: 100 });
+            }
+            if (typeof switchTab !== 'undefined') switchTab('cooling');
+            if (typeof renderFanRules !== 'undefined') renderFanRules();
+            if (typeof renderFanCurve !== 'undefined') renderFanCurve();
+            if (typeof showToast !== 'undefined') showToast(`Fan boosted to 100% for ${rangeStr}`);
+          } }
         );
       }
     }

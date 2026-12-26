@@ -395,6 +395,8 @@ main { display: flex; flex: 1; overflow: hidden; }
 }
 .legend-show-all:hover { text-decoration: underline; }
 .legend-mode-select { background: var(--surface2); color: var(--text); border: 1px solid var(--border); border-radius: 3px; font-size: 11px; padding: 1px 4px; cursor: pointer; max-width: 140px; }
+.legend-header .legend-scale-toggle { flex-shrink: 0; }
+.legend-header .legend-scale-toggle button { padding: 2px 6px; font-size: 10px; }
 .heatmap-gradient { padding: 8px 10px 2px; }
 .heatmap-bar { height: 12px; border-radius: 3px; background: linear-gradient(to right, #0000ff, #00ffff, #00ff00, #ffff00, #ff0000); border: 1px solid var(--border); }
 .heatmap-labels { display: flex; justify-content: space-between; font-size: 10px; color: var(--text-dim); margin-top: 2px; }
@@ -6214,12 +6216,12 @@ class MotionAnalyzer {
    * @param {number} distance - Segment length in mm
    * @param {number} entryVelocity - Starting velocity in mm/s
    * @param {number} requestedVelocity - Target velocity in mm/s
+   * @param {number} [accel] - Acceleration for this segment in mm/s² (defaults to the profile's)
    * @returns {number} Maximum achievable velocity in mm/s
    */
-  calcMaxVelocity(distance, entryVelocity, requestedVelocity) {
+  calcMaxVelocity(distance, entryVelocity, requestedVelocity, accel = this.profile.acceleration) {
     if (distance <= 0) return entryVelocity;
 
-    const accel = this.profile.acceleration;
     // v² = v₀² + 2ad
     const maxFromAccel = Math.sqrt(entryVelocity * entryVelocity + 2 * accel * distance);
 
@@ -6233,9 +6235,10 @@ class MotionAnalyzer {
    * @param {Object} move1 - First move {x1, y1, x2, y2}
    * @param {Object} move2 - Second move {x1, y1, x2, y2}
    * @param {number} requestedVelocity - Current velocity in mm/s
+   * @param {number} [accel] - Acceleration of the move being entered, in mm/s² (defaults to the profile's)
    * @returns {number} Maximum junction velocity in mm/s
    */
-  calcJunctionVelocity(move1, move2, requestedVelocity) {
+  calcJunctionVelocity(move1, move2, requestedVelocity, accel = this.profile.acceleration) {
     const dx1 = move1.x2 - move1.x1;
     const dy1 = move1.y2 - move1.y1;
     const dx2 = move2.x2 - move2.x1;
@@ -6261,7 +6264,7 @@ class MotionAnalyzer {
       const sinHalf = Math.sin(halfAngle);
       if (sinHalf > 0.999) return 0;
       const jv = Math.sqrt(
-        this.profile.junctionDeviation * this.profile.acceleration * sinHalf / (1 - sinHalf)
+        this.profile.junctionDeviation * accel * sinHalf / (1 - sinHalf)
       );
       return Math.min(jv, requestedVelocity);
     } else {
@@ -6287,11 +6290,16 @@ class MotionAnalyzer {
       const dy = move.y2 - move.y1;
       const distance = Math.hypot(dx, dy);
       const requestedSpeed = (move.feedRate || 1500) / 60;
+      // Per-move acceleration as tracked by the parser from M204 history; falls
+      // back to the inferred/default profile value (print vs. travel) when a
+      // file never set it for this move's kind.
+      const accel = move.accel || (move.extrude ? this.profile.acceleration : this.profile.travelAccel);
 
       results.push({
         move,
         distance,
         requestedSpeed,
+        accel,
         maxPeakSpeed: requestedSpeed,
         entrySpeed: 0,
         exitSpeed: 0,
@@ -6304,7 +6312,8 @@ class MotionAnalyzer {
 
     // Calculate junction velocities
     for (let i = 0; i < results.length - 1; i++) {
-      const jv = this.calcJunctionVelocity(moves[i], moves[i + 1], results[i].requestedSpeed);
+      // Junction velocity limits how fast move i+1 can be entered, so it uses that move's accel.
+      const jv = this.calcJunctionVelocity(moves[i], moves[i + 1], results[i].requestedSpeed, results[i + 1].accel);
       results[i].maxExitSpeed = jv;
       results[i + 1].maxEntrySpeed = jv;
     }
@@ -6315,7 +6324,7 @@ class MotionAnalyzer {
     for (let i = results.length - 1; i >= 0; i--) {
       const r = results[i];
       const nextExitSpeed = r.maxExitSpeed ?? 0;
-      const maxEntryFromDecel = Math.sqrt(nextExitSpeed * nextExitSpeed + 2 * this.profile.acceleration * r.distance);
+      const maxEntryFromDecel = Math.sqrt(nextExitSpeed * nextExitSpeed + 2 * r.accel * r.distance);
 
       if (r.maxEntrySpeed !== undefined) {
         r.entrySpeed = Math.min(r.maxEntrySpeed, maxEntryFromDecel, r.requestedSpeed);
@@ -6334,14 +6343,14 @@ class MotionAnalyzer {
       const r = results[i];
       r.entrySpeed = Math.min(currentSpeed, r.entrySpeed, r.maxEntrySpeed ?? Infinity);
 
-      const peakFromEntry = this.calcMaxVelocity(r.distance / 2, r.entrySpeed, r.requestedSpeed);
+      const peakFromEntry = this.calcMaxVelocity(r.distance / 2, r.entrySpeed, r.requestedSpeed, r.accel);
       const targetExit = r.exitSpeed || r.maxExitSpeed || 0;
-      const peakFromExit = this.calcMaxVelocity(r.distance / 2, targetExit, r.requestedSpeed);
+      const peakFromExit = this.calcMaxVelocity(r.distance / 2, targetExit, r.requestedSpeed, r.accel);
 
       r.actualPeakSpeed = Math.min(peakFromEntry, peakFromExit, r.requestedSpeed);
 
       r.exitSpeed = Math.min(
-        Math.sqrt(Math.max(0, r.actualPeakSpeed * r.actualPeakSpeed - 2 * this.profile.acceleration * (r.distance / 2))),
+        Math.sqrt(Math.max(0, r.actualPeakSpeed * r.actualPeakSpeed - 2 * r.accel * (r.distance / 2))),
         r.maxExitSpeed ?? r.requestedSpeed
       );
       if (isNaN(r.exitSpeed) || r.exitSpeed < 0) r.exitSpeed = 0;
@@ -6354,7 +6363,7 @@ class MotionAnalyzer {
   }
 
   _calcPhasesTimes(r) {
-    const a = this.profile.acceleration;
+    const a = r.accel;
     const d = r.distance;
     const v0 = r.entrySpeed;
     const v1 = r.actualPeakSpeed;
@@ -6689,6 +6698,7 @@ class AnalysisManager {
   analyzeEager(layerMoves, profile) {
     this._statsCache = {};
     this._storedArgs = { layerMoves, profile };
+    this._analyzed.clear();
     for (const engine of this.engines) {
       if (this._eagerEngines.has(engine.name)) {
         engine.analyze(layerMoves, profile);
@@ -6836,6 +6846,32 @@ class AnalysisManager {
       if (v > max) max = v;
       sum += v;
       count++;
+    }
+    if (count === 0) return { min: 0, max: 1, avg: 0 };
+    if (min === max) min = 0;
+    const stats = { min, max, avg: sum / count };
+    this._statsCache[key] = stats;
+    return stats;
+  }
+
+  // Same as getOverlayStats, but scanning every layer so the returned
+  // min/max/avg are comparable across the whole print, not just one layer.
+  getOverlayStatsGlobal(overlayId, layerMoves) {
+    const key = `${overlayId}-ALL`;
+    if (this._statsCache[key]) return this._statsCache[key];
+    let min = Infinity, max = -Infinity, sum = 0, count = 0;
+    for (const layerNum in layerMoves) {
+      const moves = layerMoves[layerNum];
+      if (!moves) continue;
+      for (let i = 0; i < moves.length; i++) {
+        if (!moves[i].extrude) continue;
+        const v = this.getOverlayValue(overlayId, Number(layerNum), i);
+        if (v <= 0) continue;
+        if (v < min) min = v;
+        if (v > max) max = v;
+        sum += v;
+        count++;
+      }
     }
     if (count === 0) return { min: 0, max: 1, avg: 0 };
     if (min === max) min = 0;
@@ -10660,13 +10696,22 @@ const Diagnostics = {
       for (const group of groups) {
         const rangeStr = group.length === 1 ? `Layer ${group[0]}` : `Layers ${group[0]}-${group[group.length - 1]}`;
         const severity = group.length > 5 ? 'critical' : 'warning';
+        const startLayer = group[0], endLayer = group[group.length - 1];
         this._addWarning(
           'fast-layer-' + group[0],
           'Cooling',
           severity,
           `${rangeStr}: layer time under ${minTime}s minimum`,
           group,
-          { type: 'navigate', label: 'Show in viewer', fn: () => { selectLayer(group[0]); } }
+          { type: 'modify', label: 'Boost fan to 100%', fn: () => {
+            if (typeof fanProfileEngine !== 'undefined') {
+              fanProfileEngine.addRule({ type: 'layer-range', startLayer, endLayer, channel: 0, speed: 100 });
+            }
+            if (typeof switchTab !== 'undefined') switchTab('cooling');
+            if (typeof renderFanRules !== 'undefined') renderFanRules();
+            if (typeof renderFanCurve !== 'undefined') renderFanCurve();
+            if (typeof showToast !== 'undefined') showToast(`Fan boosted to 100% for ${rangeStr}`);
+          } }
         );
       }
     }
@@ -11304,6 +11349,7 @@ const LayerComparison = {
   active: false,
   compareLayerNum: null,
   compareParser: null,  // For file comparison (second parsed file)
+  compareFindingsSummary: null, // { total, bySeverity } for the loaded compare file's motion/flow findings
   compareTint: [1.0, 0.5, 0.2], // Orange tint for compare layer
 
   activate(compareLayer) {
@@ -11315,6 +11361,7 @@ const LayerComparison = {
     this.active = false;
     this.compareLayerNum = null;
     this.compareParser = null;
+    this.compareFindingsSummary = null;
   },
 
   loadCompareFile(file, callback) {
@@ -11323,14 +11370,57 @@ const LayerComparison = {
       const p = new GcodeParser();
       await p.parseAsync(e.target.result, file.name);
       this.compareParser = p;
+      this.compareFindingsSummary = this._computeFindingsSummary(p);
       if (callback) callback(p);
     };
     reader.readAsText(file);
   },
 
+  // Cheap, eager-only findings (motion + flow) for the compare file, so loading
+  // a second file doesn't trigger the expensive structural/thermal/retraction
+  // engines just to show a comparison summary.
+  _computeFindingsSummary(p) {
+    if (typeof MotionAnalyzer === 'undefined' || typeof FlowAnalyzer === 'undefined') return null;
+    const motion = new MotionAnalyzer(MotionAnalyzer.inferProfile(p.lines));
+    motion.analyze(p.layerMoves, {});
+    const flow = new FlowAnalyzer();
+    const material = typeof getMaterialProfile !== 'undefined'
+      ? getMaterialProfile(typeof inferMaterial !== 'undefined' ? inferMaterial(p.lines) : 'PLA')
+      : { type: 'PLA' };
+    flow.analyze(p.layerMoves, { material, _parsedLines: p.lines });
+
+    const findings = [...motion.getFindings(), ...flow.getFindings()];
+    const bySeverity = { critical: 0, warning: 0, info: 0 };
+    for (const f of findings) bySeverity[f.severity] = (bySeverity[f.severity] || 0) + 1;
+    return { total: findings.length, bySeverity };
+  },
+
+  // Finds the compare file's layer whose Z height is closest to the current
+  // file's layer `layerNum`. Comparing by raw layer index breaks down as soon
+  // as the two files don't share the same layer height (e.g. a reslice at a
+  // different quality setting), since the same index then points at
+  // different physical heights.
+  _matchedCompareLayerNumber(layerNum) {
+    if (typeof parser === 'undefined' || !this.compareParser) return layerNum;
+    const currentLayer = parser.layers && parser.layers.find(l => l.number === layerNum);
+    const targetZ = currentLayer ? currentLayer.zHeight : null;
+    if (targetZ == null) return layerNum;
+
+    const compareLayers = this.compareParser.layers;
+    if (!compareLayers || compareLayers.length === 0) return layerNum;
+    let best = null, bestDelta = Infinity;
+    for (const l of compareLayers) {
+      if (l.zHeight == null) continue;
+      const delta = Math.abs(l.zHeight - targetZ);
+      if (delta < bestDelta) { bestDelta = delta; best = l.number; }
+    }
+    return best != null ? best : layerNum;
+  },
+
   getCompareMoves(layerNum) {
     if (this.compareParser) {
-      return this.compareParser.layerMoves[layerNum] || [];
+      const matched = this._matchedCompareLayerNumber(layerNum);
+      return this.compareParser.layerMoves[matched] || [];
     }
     if (this.compareLayerNum != null) {
       return parser.layerMoves[this.compareLayerNum] || [];
@@ -11340,7 +11430,8 @@ const LayerComparison = {
 
   getCompareZ(layerNum) {
     if (this.compareParser) {
-      const l = this.compareParser.layers[layerNum];
+      const matched = this._matchedCompareLayerNumber(layerNum);
+      const l = this.compareParser.layers.find(x => x.number === matched);
       return l ? l.zHeight || 0 : 0;
     }
     if (this.compareLayerNum != null) {
@@ -14810,6 +14901,16 @@ function updateCompareDiffStats() {
 
   if (LayerComparison.compareParser) {
     html = '<strong>File comparison</strong><br>' + html;
+
+    if (LayerComparison.compareFindingsSummary) {
+      const curFindings = [
+        ...(typeof motionAnalyzer !== 'undefined' ? motionAnalyzer.getFindings() : []),
+        ...(typeof flowAnalyzer !== 'undefined' ? flowAnalyzer.getFindings() : []),
+      ];
+      const curTotal = curFindings.length;
+      const cmpTotal = LayerComparison.compareFindingsSummary.total;
+      html += `<br>Motion/flow issues: ${curTotal} vs ${cmpTotal} (${sign(cmpTotal - curTotal)})`;
+    }
   }
 
   el.innerHTML = html;
@@ -15512,8 +15613,14 @@ function renderMotionLegend() {
     `<option value="${val}"${colorMode === val ? ' selected' : ''}>${label}</option>`
   ).join('');
 
+  const scaleToggle = isHeatmap ? `<div class="view-toggle legend-scale-toggle" onclick="event.stopPropagation()" title="How heatmap colors are scaled">
+    <button class="${heatmapScaleMode === 'print' ? 'active' : ''}" onclick="setHeatmapScaleMode('print')">Print</button>
+    <button class="${heatmapScaleMode === 'layer' ? 'active' : ''}" onclick="setHeatmapScaleMode('layer')">Layer</button>
+  </div>` : '';
+
   let html = `<div class="legend-header" onclick="toggleMotionLegend()">
     <span class="legend-title">Color</span>
+    ${scaleToggle}
     <select onclick="event.stopPropagation()" onchange="event.stopPropagation(); setColorMode(this.value)" class="legend-mode-select">${modeSelect}</select>
     <span style="font-size:9px">${collapseIcon}</span>
   </div>`;
@@ -18953,7 +19060,12 @@ let motionLegendShowAll = false;
 
 // Heatmap color mode: 'motion-type' | 'speed' | 'acceleration' | 'flow'
 let colorMode = 'motion-type';
-// Cached per-layer heatmap stats: { min, max, avg }
+// Heatmap color scale: 'print' (default) normalizes colors across the whole
+// file so the same color means the same value on every layer; 'layer'
+// normalizes within just the currently viewed layer.
+let heatmapScaleMode = 'print';
+// Cached heatmap stats: { min, max, avg }, keyed by layer number, or
+// '__print__' for the whole-file stats used by heatmapScaleMode 'print'.
 let heatmapLayerStats = {};
 
 // Simulation state
@@ -19092,33 +19204,51 @@ function getHeatmapValue(move, layerNum, moveIndex) {
   return 0;
 }
 
+function setHeatmapScaleMode(mode) {
+  if (mode !== 'print' && mode !== 'layer') return;
+  if (heatmapScaleMode === mode) return;
+  heatmapScaleMode = mode;
+  heatmapLayerStats = {};
+  if (typeof renderMotionLegend !== 'undefined') renderMotionLegend();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function getHeatmapLayerStats(layerNum) {
-  if (heatmapLayerStats[layerNum]) return heatmapLayerStats[layerNum];
+  const cacheKey = heatmapScaleMode === 'print' ? '__print__' : layerNum;
+  if (heatmapLayerStats[cacheKey]) return heatmapLayerStats[cacheKey];
+
   // Check if current mode is an engine overlay
   const engineOverlay = analysisManager.getSupportedOverlays().find(o => o.id === colorMode);
   if (engineOverlay) {
-    const stats = analysisManager.getOverlayStats(colorMode, layerNum, parser.layerMoves);
-    heatmapLayerStats[layerNum] = stats;
+    const stats = heatmapScaleMode === 'print'
+      ? analysisManager.getOverlayStatsGlobal(colorMode, parser.layerMoves)
+      : analysisManager.getOverlayStats(colorMode, layerNum, parser.layerMoves);
+    heatmapLayerStats[cacheKey] = stats;
     return stats;
   }
-  // Built-in modes
-  const moves = parser.layerMoves[layerNum];
-  if (!moves || moves.length === 0) return { min: 0, max: 1, avg: 0 };
+
+  // Built-in modes (speed / acceleration / flow): scan either just this
+  // layer, or every layer when scaling across the whole print.
+  const layerNums = heatmapScaleMode === 'print' ? Object.keys(parser.layerMoves) : [layerNum];
   let min = Infinity, max = -Infinity, sum = 0, count = 0;
-  for (let moveIndex = 0; moveIndex < moves.length; moveIndex++) {
-    const move = moves[moveIndex];
-    if (!move.extrude) continue;
-    const v = getHeatmapValue(move, layerNum, moveIndex);
-    if (v <= 0) continue;
-    if (v < min) min = v;
-    if (v > max) max = v;
-    sum += v;
-    count++;
+  for (const ln of layerNums) {
+    const moves = parser.layerMoves[ln];
+    if (!moves || moves.length === 0) continue;
+    for (let moveIndex = 0; moveIndex < moves.length; moveIndex++) {
+      const move = moves[moveIndex];
+      if (!move.extrude) continue;
+      const v = getHeatmapValue(move, Number(ln), moveIndex);
+      if (v <= 0) continue;
+      if (v < min) min = v;
+      if (v > max) max = v;
+      sum += v;
+      count++;
+    }
   }
   if (count === 0) return { min: 0, max: 1, avg: 0 };
   if (min === max) { min = 0; }
   const stats = { min, max, avg: sum / count };
-  heatmapLayerStats[layerNum] = stats;
+  heatmapLayerStats[cacheKey] = stats;
   return stats;
 }
 

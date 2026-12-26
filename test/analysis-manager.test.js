@@ -87,6 +87,54 @@ describe('AnalysisManager', () => {
     assert.strictEqual(stats.avg, 0.5);
   });
 
+  it('getOverlayStatsGlobal computes min/max/avg across every layer, not just one', () => {
+    const mgr = new AnalysisManager();
+    const engine = new MockEngine('a', [{ id: 'stat-test', label: 'S', unit: '' }]);
+    const values = { 0: [0.2, 0.4], 1: [0.6, 0.8] };
+    engine.getOverlayData = (overlayId, layerNum, moveIndex) => values[layerNum][moveIndex] ?? 0;
+    mgr.register(engine);
+    const layerMoves = {
+      0: [
+        { extrude: true, x1: 0, y1: 0, x2: 10, y2: 0 },
+        { extrude: true, x1: 10, y1: 0, x2: 20, y2: 0 },
+      ],
+      1: [
+        { extrude: true, x1: 0, y1: 0, x2: 10, y2: 0 },
+        { extrude: true, x1: 10, y1: 0, x2: 20, y2: 0 },
+      ],
+    };
+    const stats = mgr.getOverlayStatsGlobal('stat-test', layerMoves);
+    assert.strictEqual(stats.min, 0.2);
+    assert.strictEqual(stats.max, 0.8);
+    assert.strictEqual(stats.avg, 0.5);
+
+    // Per-layer stats for layer 0 alone should differ from the whole-print stats.
+    const layerStats = mgr.getOverlayStats('stat-test', 0, layerMoves);
+    assert.strictEqual(layerStats.max, 0.4);
+  });
+
+  it('analyzeEager does not leave stale lazy-engine results marked analyzed after a file switch', () => {
+    const mgr = new AnalysisManager();
+    const eager = new MockEngine('motion', []);
+    const lazy = new MockEngine('structural', []);
+    mgr.register(eager);
+    mgr.register(lazy);
+    mgr.markEager('motion');
+
+    // File A: full analysis runs, including the lazy engine.
+    mgr.analyzeEager({ a: 1 }, {});
+    mgr.ensureEngine('structural');
+    assert.ok(mgr.isAnalyzed('structural'));
+
+    // File B replaces file A via the eager path only (as loadFile does).
+    lazy._analyzed = false;
+    mgr.analyzeEager({ b: 2 }, {});
+    assert.ok(!mgr.isAnalyzed('structural'), 'lazy engine must be re-analyzed for the new file, not served stale results');
+
+    mgr.ensureEngine('structural');
+    assert.ok(lazy._analyzed);
+  });
+
   it('clear resets all engines and caches', () => {
     const mgr = new AnalysisManager();
     const e = new MockEngine('a', [], [{ id: 'x', severity: 'info' }]);
