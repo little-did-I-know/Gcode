@@ -3,11 +3,11 @@ import assert from 'node:assert';
 import { Diagnostics } from '../src/diagnostics.js';
 
 // diagnostics.js reads several app-level singletons as bare globals
-// (motionAnalyzer, analysisProfile, flowAnalyzer, structuralAnalyzer,
-// retractionAnalyzer, thermalAnalyzer); there is no app shell in the suite.
+// (motionAnalyzer, analysisProfile, flowAnalyzer, outcomeEngine,
+// retractionAnalyzer, outcomeEngine); there is no app shell in the suite.
 const STUBBED_GLOBALS = [
   'motionAnalyzer', 'analysisProfile', 'flowAnalyzer',
-  'structuralAnalyzer', 'retractionAnalyzer', 'thermalAnalyzer',
+  'outcomeEngine', 'retractionAnalyzer', 'outcomeEngine',
   'fanProfileEngine', 'switchTab', 'renderFanRules', 'renderFanCurve', 'showToast',
 ];
 
@@ -141,8 +141,8 @@ describe('Diagnostics', () => {
   });
 
   describe('scanDeep', () => {
-    it('_checkOverhangs surfaces warning/critical structural findings, grouped by severity', () => {
-      globalThis.structuralAnalyzer = {
+    it('_checkOverhangs surfaces warning/critical simulation findings, grouped by severity', () => {
+      globalThis.outcomeEngine = {
         _findings: [
           { category: 'overhang', severity: 'warning', location: { layer: 2 } },
           { category: 'bridge', severity: 'critical', location: { layer: 5 } },
@@ -173,11 +173,11 @@ describe('Diagnostics', () => {
       assert.strictEqual(Diagnostics.warnings.find(w => w.category === 'Retraction'), undefined);
     });
 
-    it('_checkWarpRisk surfaces non-info warp-failure findings', () => {
-      globalThis.thermalAnalyzer = {
+    it('_checkWarpRisk surfaces lifting findings', () => {
+      globalThis.outcomeEngine = {
         _findings: [
-          { category: 'warp-failure', severity: 'critical', title: 'Severe lift risk' },
-          { category: 'warp-failure', severity: 'info', title: 'Minor' },
+          { category: 'lifting', severity: 'critical', title: 'Severe lift risk' },
+          { category: 'lifting', severity: 'info', title: 'Minor' },
         ],
       };
       Diagnostics.scanDeep();
@@ -189,8 +189,8 @@ describe('Diagnostics', () => {
 
     it('adds to, rather than resetting, the warnings scan() already found', () => {
       globalThis.motionAnalyzer = { _layerTimes: new Map([[1, 3]]) };
-      globalThis.thermalAnalyzer = {
-        _findings: [{ category: 'warp-failure', severity: 'warning', title: 'x' }],
+      globalThis.outcomeEngine = {
+        _findings: [{ category: 'lifting', severity: 'warning', title: 'x' }],
       };
       const parserRef = makeParser({ layerCount: 2 });
       Diagnostics.scan(parserRef);

@@ -2037,7 +2037,7 @@ function renderAnalysisPanel() {
     grouped[f.engine].push(f);
   }
 
-  const ENGINE_LABELS = { motion: 'Motion Reality', structural: 'Structural Integrity', thermal: 'Thermal Dynamics', retraction: 'Retraction Quality', flow: 'Flow Rate' };
+  const ENGINE_LABELS = { outcome: 'Will It Print', motion: 'Motion Reality', structural: 'Structural Integrity', thermal: 'Thermal Dynamics', retraction: 'Retraction Quality', flow: 'Flow Rate' };
   const SEVERITY_ICON = { critical: '\u2B24', warning: '\u26A0', info: '\u2139' };
   const SEVERITY_CLASS = { critical: 'severity-critical', warning: 'severity-warning', info: 'severity-info' };
 
@@ -2063,7 +2063,8 @@ function renderAnalysisPanel() {
     }
   }
 
-  for (const [engineName, engineFindings] of Object.entries(grouped)) {
+  const ordered = Object.entries(grouped).sort(([a], [b]) => (b === 'outcome') - (a === 'outcome'));
+  for (const [engineName, engineFindings] of ordered) {
     const label = ENGINE_LABELS[engineName] || engineName;
     html += '<div class="analysis-engine">' +
       '<div class="analysis-engine-header" onclick="toggleAnalysisEngine(\'' + engineName + '\')">' +

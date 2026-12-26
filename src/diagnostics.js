@@ -177,8 +177,8 @@ export const Diagnostics = {
   },
 
   _checkOverhangs() {
-    if (typeof structuralAnalyzer === 'undefined' || !structuralAnalyzer._findings) return;
-    const findings = structuralAnalyzer._findings;
+    if (typeof outcomeEngine === 'undefined' || !outcomeEngine._findings) return;
+    const findings = outcomeEngine._findings;
     if (!findings || findings.length === 0) return;
 
     // Only report warning/critical overhang findings — info-level ones are minor
@@ -196,7 +196,7 @@ export const Diagnostics = {
         hasCritical ? 'critical' : 'warning',
         `${overhangFindings.length} overhang/bridge issues detected across ${layers.length} layers`,
         layers.slice(0, 10),
-        { type: 'navigate', label: 'Show overhang overlay', fn: () => { selectLayer(layers[0]); setColorMode('overhang-severity'); } }
+        { type: 'navigate', label: 'Show bridge sag', fn: () => { selectLayer(layers[0]); setColorMode('sag'); } }
       );
     }
   },
@@ -221,11 +221,11 @@ export const Diagnostics = {
   },
 
   _checkWarpRisk() {
-    if (typeof thermalAnalyzer === 'undefined' || !thermalAnalyzer._findings) return;
-    const findings = thermalAnalyzer._findings;
+    if (typeof outcomeEngine === 'undefined' || !outcomeEngine._findings) return;
+    const findings = outcomeEngine._findings;
 
-    // Check for warp-failure findings from the thermal analyzer
-    const warpFindings = findings.filter(f => f.category === 'warp-failure' && f.severity !== 'info');
+    // Lifting comes from the print simulation
+    const warpFindings = findings.filter(f => f.category === 'lifting' && f.severity !== 'info');
     if (warpFindings.length > 0) {
       const worstSeverity = warpFindings.some(f => f.severity === 'critical') ? 'critical' : 'warning';
       const descriptions = warpFindings.map(f => f.title).join('; ');

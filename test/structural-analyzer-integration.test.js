@@ -50,10 +50,7 @@ describe('Analysis Pipeline Integration', () => {
 
     assert.ok(overlays.find(o => o.id === 'actual-speed'), 'Missing actual-speed overlay');
     assert.ok(overlays.find(o => o.id === 'speed-delta'), 'Missing speed-delta overlay');
-    assert.ok(overlays.find(o => o.id === 'layer-bond'), 'Missing layer-bond overlay');
 
-    const bondVal = manager.getOverlayValue('layer-bond', 1, 0);
-    assert.ok(typeof bondVal === 'number');
   });
 
   it('detects aligned seams when all layers start at same position', async () => {

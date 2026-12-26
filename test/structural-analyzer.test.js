@@ -16,8 +16,7 @@ describe('StructuralAnalyzer — Spatial Grid & Overlap', () => {
       ],
     };
     analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
-    const val = analyzer.getOverlayData('layer-bond', 1, 0);
-    assert.ok(val > 0.7, `Expected high bond score, got ${val}`);
+    assert.deepStrictEqual(analyzer.getFindings().filter(f => f.category === 'layer-bond'), []);
   });
 
   it('computes low overlap for non-overlapping paths', () => {
@@ -31,19 +30,11 @@ describe('StructuralAnalyzer — Spatial Grid & Overlap', () => {
       ],
     };
     analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
-    const val = analyzer.getOverlayData('layer-bond', 1, 0);
-    assert.ok(val < 0.3, `Expected low bond score, got ${val}`);
+    const [bond] = analyzer.getFindings().filter(f => f.category === 'layer-bond');
+    assert.strictEqual(bond.severity, 'critical');
+    assert.strictEqual(bond.location.layer, 1);
   });
 
-  it('returns 1.0 for layer 0 (no layer below)', () => {
-    const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [{ x1: 0, y1: 0, x2: 50, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 10 }],
-    };
-    analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
-    const val = analyzer.getOverlayData('layer-bond', 0, 0);
-    assert.strictEqual(val, 1.0);
-  });
 });
 
 describe('StructuralAnalyzer — Wall Integrity', () => {
@@ -93,91 +84,10 @@ describe('StructuralAnalyzer — Wall Integrity', () => {
   });
 });
 
-describe('StructuralAnalyzer - Overhang Detection', () => {
-  it('reports overhang-severity overlay', () => {
-    const analyzer = new StructuralAnalyzer();
-    const overlays = analyzer.getSupportedOverlays();
-    assert.ok(overlays.some(o => o.id === 'overhang-severity'));
-  });
-
-  it('no overhang findings for fully supported layers', () => {
-    const analyzer = new StructuralAnalyzer();
-    const moves = [
-      { x1: 0, y1: 0, x2: 20, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 },
-      { x1: 20, y1: 0, x2: 20, y2: 20, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 2 },
-    ];
-    const layerMoves = { 0: [...moves], 1: [...moves] };
-    analyzer.analyze(layerMoves, { material: { type: 'PLA' }, thresholds: {} });
-    const overhangFindings = analyzer.getFindings().filter(f => f.category === 'overhang');
-    assert.strictEqual(overhangFindings.length, 0);
-  });
-
-  it('detects unsupported overhang moves', () => {
-    const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [{ x1: 0, y1: 0, x2: 20, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 }],
-      1: [{ x1: 0, y1: 50, x2: 20, y2: 50, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 2 }],
-    };
-    analyzer.analyze(layerMoves, { material: { type: 'PLA' }, thresholds: {} });
-    const overhangFindings = analyzer.getFindings().filter(f => f.category === 'overhang');
-    assert.ok(overhangFindings.length > 0, 'should detect overhang');
-  });
-
-  it('overhang-severity overlay returns values', () => {
-    const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [{ x1: 0, y1: 0, x2: 20, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 }],
-      1: [{ x1: 0, y1: 50, x2: 20, y2: 50, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 2 }],
-    };
-    analyzer.analyze(layerMoves, { material: { type: 'PLA' }, thresholds: {} });
-    const severity = analyzer.getOverlayData('overhang-severity', 1, 0);
-    assert.ok(severity > 0, 'should have non-zero overhang severity for unsupported move');
-  });
-});
-
-describe('StructuralAnalyzer - Bridge Detection', () => {
-  it('detects bridge spans', () => {
-    const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 5, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 },
-        { x1: 60, y1: 0, x2: 65, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 2 },
-      ],
-      1: [
-        { x1: 0, y1: 0, x2: 65, y2: 0, type: 'BRIDGE', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 3 },
-      ],
-    };
-    analyzer.analyze(layerMoves, { material: { type: 'PLA' }, thresholds: {} });
-    const bridgeFindings = analyzer.getFindings().filter(f => f.category === 'bridge');
-    assert.ok(bridgeFindings.length > 0, 'should detect bridge');
-  });
-
-  it('ignores tiny gaps under 2mm', () => {
-    const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 10, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 },
-      ],
-      1: [
-        { x1: 0, y1: 0, x2: 1, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 0.1, lineIndex: 2 },
-      ],
-    };
-    analyzer.analyze(layerMoves, { material: { type: 'PLA' }, thresholds: {} });
-    const bridgeFindings = analyzer.getFindings().filter(f => f.category === 'bridge');
-    assert.strictEqual(bridgeFindings.length, 0, 'should not flag tiny gap as bridge');
-  });
-});
-
 describe('StructuralAnalyzer — Engine Interface', () => {
   it('has correct name', () => {
     const analyzer = new StructuralAnalyzer();
     assert.strictEqual(analyzer.name, 'structural');
-  });
-
-  it('getSupportedOverlays returns layer-bond', () => {
-    const analyzer = new StructuralAnalyzer();
-    const overlays = analyzer.getSupportedOverlays();
-    assert.ok(overlays.find(o => o.id === 'layer-bond'));
   });
 
   it('clear resets state', () => {
@@ -186,9 +96,19 @@ describe('StructuralAnalyzer — Engine Interface', () => {
       0: [{ x1: 0, y1: 0, x2: 50, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 1 }],
     };
     analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
-    assert.ok(analyzer.getOverlayData('layer-bond', 0, 0) > 0);
+    analyzer.analyze({ ...layerMoves, 1: [{ ...layerMoves[0][0], y1: 80, y2: 80 }] }, { material: { type: 'PLA' } });
+    assert.ok(analyzer.getFindings().length > 0);
     analyzer.clear();
-    assert.strictEqual(analyzer.getOverlayData('layer-bond', 0, 0), 0);
     assert.strictEqual(analyzer.getFindings().length, 0);
+  });
+});
+
+describe('StructuralAnalyzer - checks moved to the outcome engine', () => {
+  it('leaves overhangs and bridges to the simulation and offers no overlays', () => {
+    const analyzer = new StructuralAnalyzer();
+    const move = (x1, y1, x2, y2) => ({ x1, y1, x2, y2, type: 'WALL-OUTER', extrude: true, feedRate: 1500, lineIndex: 0, eLength: 1 });
+    analyzer.analyze({ 0: [move(0, 0, 1, 0)], 1: [move(0, 20, 30, 20)] }, { material: { type: 'PLA' } });
+    assert.deepStrictEqual(analyzer.getFindings().filter(f => f.category === 'overhang' || f.category === 'bridge'), []);
+    assert.deepStrictEqual(analyzer.getSupportedOverlays(), []);
   });
 });

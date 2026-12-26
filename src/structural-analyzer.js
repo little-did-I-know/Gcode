@@ -3,9 +3,6 @@ import { MATERIAL_PROFILES, getMaterialProfile, DEFAULT_THRESHOLDS } from './mat
 export class StructuralAnalyzer {
   constructor() {
     this.name = 'structural';
-    this._bondResults = new Map();
-    this._overhangScores = new Map();
-    this._bridgeScores = new Map();
     this._findings = [];
     this._profile = null;
     this._thresholds = { ...DEFAULT_THRESHOLDS };
@@ -111,58 +108,12 @@ export class StructuralAnalyzer {
     return total;
   }
 
-  _coolingScore(layerTime, material) {
-    const minTime = material.minLayerTime || 8;
-    if (layerTime < 1.0) return 0.2;
-    if (layerTime < minTime * 0.5) return 0.5;
-    if (layerTime > minTime) return 1.0;
-    return 0.5 + 0.5 * (layerTime - minTime * 0.5) / (minTime * 0.5);
-  }
-
   // --- Fan State Tracking ---
-
-  _parseFanStates(lines) {
-    const states = {};
-    let currentLayer = -1;
-    let currentSpeed = 0;
-    let hasFanCommand = false;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      const layerMatch = trimmed.match(/^;LAYER:(\d+)/);
-      if (layerMatch) {
-        currentLayer = parseInt(layerMatch[1], 10);
-        if (hasFanCommand) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      const m106 = trimmed.match(/^M106\s+S([\d.]+)/i);
-      if (m106) {
-        currentSpeed = parseFloat(m106[1]) / 255;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      if (trimmed.match(/^M107/i)) {
-        currentSpeed = 0;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = 0;
-        }
-      }
-    }
-    return states;
-  }
 
   // --- Main Analysis ---
 
   analyze(layerMoves, profile) {
-    this._bondResults.clear();
     this._findings = [];
-    this._gridCache = new Map();
     this._profile = profile;
 
     const materialType = profile.material?.type || 'PLA';
@@ -200,10 +151,8 @@ export class StructuralAnalyzer {
       if (!moves || moves.length === 0) continue;
 
       const grid = this._buildSpatialGrid(moves, cellSize);
-      this._gridCache.set(layerNum, grid);
       const consistency = this._calcExtrusionConsistency(moves);
       const layerTime = this._estimateLayerTime(moves);
-      const coolScore = this._coolingScore(layerTime, material);
 
       // Track per-layer aggregates for findings
       let worstOverlap = 1.0;
@@ -214,25 +163,17 @@ export class StructuralAnalyzer {
       let worstConsist = 1.0;
       let worstConsistMove = null;
 
-      const scores = [];
       for (let i = 0; i < moves.length; i++) {
         if (!moves[i].extrude) {
-          scores.push(1.0);
           continue;
         }
         if (prevGrid === null) {
-          scores.push(1.0);
           continue;
         }
 
         const overlap = this._calcOverlap(moves[i], prevGrid, cellSize);
         const consist = consistency.get(i) ?? 1.0;
 
-        // Overlap is the primary structural factor. Without material below,
-        // consistency and cooling cannot compensate. Gate the score by overlap.
-        const baseBond = overlap * 0.5 + consist * 0.25 + coolScore * 0.25;
-        const bond = baseBond * Math.min(1, overlap + 0.3);
-        scores.push(Math.max(0, Math.min(1, bond)));
 
         // Track worst overlap for layer-level finding
         const overlapThresh = thresholds['layer-bond-overlap'] || {};
@@ -256,7 +197,6 @@ export class StructuralAnalyzer {
         }
       }
 
-      this._bondResults.set(layerNum, scores);
 
       // Generate aggregated per-layer findings (not per-move)
       if (worstOverlapMove) {
@@ -304,7 +244,6 @@ export class StructuralAnalyzer {
     this._mergeConsecutiveFindings('extrusion');
 
     this._analyzeWallIntegrity(layerMoves, thresholds);
-    this._analyzeOverhangs(layerMoves, thresholds, profile);
   }
 
   _mergeConsecutiveFindings(category) {
@@ -555,268 +494,6 @@ export class StructuralAnalyzer {
 
   // --- Overhang & Bridge Detection ---
 
-  _analyzeOverhangs(layerMoves, thresholds, profile) {
-    const cellSize = 0.8;
-    const layerNums = Object.keys(layerMoves).map(Number).sort((a, b) => a - b);
-    let prevGrid = null;
-    let prevGapDepth = new Map();
-
-    // Parse fan states and material for risk formula
-    let fanStates = {};
-    if (profile && profile._parsedLines) {
-      fanStates = this._parseFanStates(profile._parsedLines);
-    }
-    const materialType = profile?.material?.type || 'PLA';
-    const material = getMaterialProfile(materialType, profile?.material || {});
-    const MAX_GAP_DEPTH = 8;
-    const MAX_SAFE_SPAN = 50;
-    const optimalSpeed = material.optimalBridgeSpeed || 20;
-
-    for (const layerNum of layerNums) {
-      const moves = layerMoves[layerNum];
-      if (!moves || moves.length === 0) continue;
-
-      const grid = this._gridCache.get(layerNum) || this._buildSpatialGrid(moves, cellSize);
-
-      if (prevGrid === null) {
-        const zeros = moves.map(() => 0);
-        this._overhangScores.set(layerNum, zeros);
-        this._bridgeScores.set(layerNum, zeros);
-        prevGrid = grid;
-        continue;
-      }
-
-      const overhangScores = [];
-      const bridgeScores = [];
-      const currentGapDepth = new Map();
-      let worstOverhang = 0;
-      let worstOverhangMove = null;
-      let worstOverhangIdx = 0;
-      let highOverhangCount = 0;
-      const bridgeRun = [];
-
-      // Fan speed for this layer (walk back to find most recent setting)
-      let fanSpeed = 0;
-      for (let l = layerNum; l >= 0; l--) {
-        if (fanStates[l] !== undefined) { fanSpeed = fanStates[l]; break; }
-      }
-
-      const coolingFactor = fanSpeed * (material.coolingSensitivity || 0.5);
-      const materialPenalty = 1 - (material.adhesionCoefficient || 0.7);
-
-      for (let i = 0; i < moves.length; i++) {
-        if (!moves[i].extrude) {
-          overhangScores.push(0);
-          bridgeScores.push(0);
-          if (bridgeRun.length > 0) {
-            this._emitBridgeFinding(layerNum, bridgeRun);
-            bridgeRun.length = 0;
-          }
-          continue;
-        }
-
-        const cells = this._rasterizeLineInt(moves[i].x1, moves[i].y1, moves[i].x2, moves[i].y2);
-
-        let overlapping = 0;
-        if (cells.length > 0) {
-          for (const key of cells) {
-            if (prevGrid.has(key)) overlapping++;
-          }
-        }
-        const overlap = cells.length > 0 ? overlapping / cells.length : 1.0;
-        const overhang = 1 - overlap;
-        overhangScores.push(overhang);
-
-        // Per-cell gap depth
-        for (const cell of cells) {
-          const hasBelow = prevGrid.has(cell);
-          const prevDepth = prevGapDepth.get(cell) || 0;
-          let depth;
-          if (hasBelow && prevDepth === 0) {
-            depth = 0;
-          } else if (!hasBelow) {
-            depth = Math.min(prevDepth + 1, MAX_GAP_DEPTH);
-          } else {
-            depth = Math.min(prevDepth + 1, MAX_GAP_DEPTH);
-          }
-          currentGapDepth.set(cell, depth);
-        }
-
-        // Compute unsupported span along this move's path
-        const { spanMm, avgRunDepth } = this._unsupportedSpan(cells, currentGapDepth);
-
-        if (spanMm < 2) {
-          bridgeScores.push(0);
-          if (bridgeRun.length > 0) {
-            this._emitBridgeFinding(layerNum, bridgeRun);
-            bridgeRun.length = 0;
-          }
-        } else {
-          const moveSpeed = (moves[i].feedRate || 1500) / 60;
-          const speedRatio = moveSpeed / optimalSpeed;
-          const speedPenalty = Math.min(1, Math.abs(speedRatio - 1) * 0.8);
-
-          const spanFactor = Math.min(1, spanMm / MAX_SAFE_SPAN);
-          const depthFactor = Math.min(1, avgRunDepth / MAX_GAP_DEPTH);
-
-          const risk = spanFactor * 0.35
-                     + depthFactor * 0.25
-                     + (1 - coolingFactor) * 0.20
-                     + materialPenalty * 0.10
-                     + speedPenalty * 0.10;
-
-          bridgeScores.push(Math.min(1, risk));
-
-          // Only track bridge runs for wall/perimeter moves, not infill
-          const bType = (moves[i].type || '').toUpperCase();
-          const bIsInfill = bType.includes('FILL') || bType.includes('SPARSE')
-            || bType.includes('GRID') || bType.includes('GYROID')
-            || bType.includes('HONEYCOMB') || bType.includes('LIGHTNING')
-            || bType === 'SOLID' || bType === 'TOP' || bType === 'BOTTOM';
-          if (spanMm > 5 && !bIsInfill) {
-            bridgeRun.push({ move: moves[i], index: i });
-          } else {
-            if (bridgeRun.length > 0) {
-              this._emitBridgeFinding(layerNum, bridgeRun);
-              bridgeRun.length = 0;
-            }
-          }
-        }
-
-        if (overhang > 0.4) {
-          // Skip infill/solid-fill moves — cross-hatch infill alternates angles
-          // between layers by design, so grid overlap is naturally low but NOT
-          // an overhang. Also skip top/bottom surfaces (same pattern, just denser).
-          const mType = (moves[i].type || '').toUpperCase();
-          const isInfill = mType.includes('FILL') || mType.includes('SPARSE')
-            || mType.includes('GRID') || mType.includes('GYROID')
-            || mType.includes('HONEYCOMB') || mType.includes('LIGHTNING')
-            || mType === 'SOLID' || mType === 'TOP' || mType === 'BOTTOM';
-          if (!isInfill) {
-            highOverhangCount++;
-            if (overhang > worstOverhang) {
-              worstOverhang = overhang;
-              worstOverhangMove = moves[i];
-              worstOverhangIdx = i;
-            }
-          }
-        }
-      }
-
-      if (bridgeRun.length > 0) {
-        this._emitBridgeFinding(layerNum, bridgeRun);
-      }
-
-      this._overhangScores.set(layerNum, overhangScores);
-      this._bridgeScores.set(layerNum, bridgeScores);
-
-      if (worstOverhangMove && worstOverhang > 0.4) {
-        const severity = worstOverhang > 0.75 ? 'critical' : worstOverhang > 0.6 ? 'warning' : 'info';
-        this._addFinding(severity, 'overhang', layerNum, worstOverhangIdx, worstOverhangMove,
-          severity === 'critical' ? 'Severe overhang' : severity === 'warning' ? 'Significant overhang' : 'Moderate overhang',
-          `Layer ${layerNum}: ${highOverhangCount} moves with >${(0.4 * 100).toFixed(0)}% overhang (worst: ${(worstOverhang * 100).toFixed(0)}% unsupported).`,
-          worstOverhang > 0.6 ? 'Add supports or reorient the model to reduce overhang angle.' : 'Minor overhang — likely printable with adequate cooling.',
-          { worstOverhang, affectedMoves: highOverhangCount });
-      }
-
-      prevGrid = grid;
-      prevGapDepth = currentGapDepth;
-    }
-
-    this._mergeConsecutiveFindings('overhang');
-    this._mergeConsecutiveFindings('bridge');
-  }
-
-  _nearestSupportDist(x, y, gapDepthMap) {
-    const { minX, minY, cellSize, gridW, gridH } = this._gridParams;
-    const startGx = Math.floor((x - minX) / cellSize);
-    const startGy = Math.floor((y - minY) / cellSize);
-    if (startGx < 0 || startGx >= gridW || startGy < 0 || startGy >= gridH) return 0;
-
-    const startIdx = startGy * gridW + startGx;
-    if (!gapDepthMap.has(startIdx) || gapDepthMap.get(startIdx) === 0) return 0;
-
-    const maxSteps = Math.ceil(60 / cellSize);
-    const visited = new Set();
-    visited.add(startIdx);
-    let queue = [startIdx];
-    let dist = 0;
-
-    while (queue.length > 0 && dist < maxSteps) {
-      dist++;
-      const next = [];
-      for (const idx of queue) {
-        const gy = Math.floor(idx / gridW);
-        const gx = idx - gy * gridW;
-        const neighbors = [
-          gx > 0 ? idx - 1 : -1,
-          gx < gridW - 1 ? idx + 1 : -1,
-          gy > 0 ? idx - gridW : -1,
-          gy < gridH - 1 ? idx + gridW : -1,
-        ];
-        for (const nIdx of neighbors) {
-          if (nIdx < 0 || visited.has(nIdx)) continue;
-          visited.add(nIdx);
-          if (!gapDepthMap.has(nIdx) || gapDepthMap.get(nIdx) === 0) {
-            return dist * cellSize;
-          }
-          next.push(nIdx);
-        }
-      }
-      queue = next;
-    }
-
-    return maxSteps * cellSize;
-  }
-
-  _unsupportedSpan(cells, gapDepthMap) {
-    let maxRun = 0;
-    let maxRunDepthSum = 0;
-    let currentRun = 0;
-    let currentDepthSum = 0;
-
-    for (const cell of cells) {
-      const depth = gapDepthMap.get(cell) || 0;
-      if (depth > 0) {
-        currentRun++;
-        currentDepthSum += depth;
-      } else {
-        if (currentRun > maxRun) {
-          maxRun = currentRun;
-          maxRunDepthSum = currentDepthSum;
-        }
-        currentRun = 0;
-        currentDepthSum = 0;
-      }
-    }
-    if (currentRun > maxRun) {
-      maxRun = currentRun;
-      maxRunDepthSum = currentDepthSum;
-    }
-
-    const cellSize = this._gridParams.cellSize;
-    return {
-      spanMm: maxRun * cellSize,
-      avgRunDepth: maxRun > 0 ? maxRunDepthSum / maxRun : 0,
-    };
-  }
-
-  _emitBridgeFinding(layerNum, run) {
-    let totalSpan = 0;
-    for (const r of run) {
-      totalSpan += Math.hypot(r.move.x2 - r.move.x1, r.move.y2 - r.move.y1);
-    }
-    if (totalSpan < 2) return; // ignore tiny gaps
-
-    const severity = totalSpan > 50 ? 'critical' : totalSpan > 20 ? 'warning' : 'info';
-    const midRun = run[Math.floor(run.length / 2)];
-    this._addFinding(severity, 'bridge', layerNum, midRun.index, midRun.move,
-      `Bridge span: ${totalSpan.toFixed(1)}mm`,
-      `Layer ${layerNum}: ${run.length} unsupported moves spanning ${totalSpan.toFixed(1)}mm.`,
-      totalSpan > 20 ? 'Reduce bridge length, add supports, or increase cooling for bridge layers.' : 'Short bridge — likely printable with adequate cooling.',
-      { spanLength: totalSpan, moveCount: run.length });
-  }
-
   _clusterPoints(points, radius) {
     const visited = new Set();
     const clusters = [];
@@ -840,28 +517,11 @@ export class StructuralAnalyzer {
   // --- Engine Interface ---
 
   getSupportedOverlays() {
-    return [
-      { id: 'layer-bond', label: 'Layer Bond Strength', unit: '%' },
-      { id: 'overhang-severity', label: 'Overhang Severity', unit: '%' },
-      { id: 'bridge', label: 'Bridge Risk', unit: '%' },
-    ];
+    return [];
   }
 
-  getOverlayData(overlayId, layerNum, moveIndex) {
-    if (overlayId === 'overhang-severity') {
-      const scores = this._overhangScores.get(layerNum);
-      if (!scores || moveIndex >= scores.length) return 0;
-      return scores[moveIndex];
-    }
-    if (overlayId === 'bridge') {
-      const scores = this._bridgeScores.get(layerNum);
-      if (!scores || moveIndex >= scores.length) return 0;
-      return scores[moveIndex];
-    }
-    if (overlayId !== 'layer-bond') return 0;
-    const scores = this._bondResults.get(layerNum);
-    if (!scores || moveIndex >= scores.length) return 0;
-    return scores[moveIndex];
+  getOverlayData() {
+    return 0;
   }
 
   getFindings() {
@@ -869,19 +529,13 @@ export class StructuralAnalyzer {
   }
 
   clear() {
-    this._bondResults.clear();
-    this._overhangScores.clear();
-    this._bridgeScores.clear();
     this._findings = [];
-    this._gridCache = null;
   }
 
   // --- Async Analysis (non-blocking, yields between phases) ---
 
   async analyzeAsync(layerMoves, profile, onProgress) {
-    this._bondResults.clear();
     this._findings = [];
-    this._gridCache = new Map();
     this._profile = profile;
 
     const materialType = profile.material?.type || 'PLA';
@@ -921,10 +575,8 @@ export class StructuralAnalyzer {
       if (!moves || moves.length === 0) { layerIdx++; continue; }
 
       const grid = this._buildSpatialGrid(moves, cellSize);
-      this._gridCache.set(layerNum, grid);
       const consistency = this._calcExtrusionConsistency(moves);
       const layerTime = this._estimateLayerTime(moves);
-      const coolScore = this._coolingScore(layerTime, material);
 
       let worstOverlap = 1.0;
       let worstOverlapMove = null;
@@ -934,23 +586,17 @@ export class StructuralAnalyzer {
       let worstConsist = 1.0;
       let worstConsistMove = null;
 
-      const scores = [];
       for (let i = 0; i < moves.length; i++) {
         if (!moves[i].extrude) {
-          scores.push(1.0);
           continue;
         }
         if (prevGrid === null) {
-          scores.push(1.0);
           continue;
         }
 
         const overlap = this._calcOverlap(moves[i], prevGrid, cellSize);
         const consist = consistency.get(i) ?? 1.0;
 
-        const baseBond = overlap * 0.5 + consist * 0.25 + coolScore * 0.25;
-        const bond = baseBond * Math.min(1, overlap + 0.3);
-        scores.push(Math.max(0, Math.min(1, bond)));
 
         const overlapThresh = thresholds['layer-bond-overlap'] || {};
         if (overlap < (overlapThresh.warning ?? 0.60)) {
@@ -972,7 +618,6 @@ export class StructuralAnalyzer {
         }
       }
 
-      this._bondResults.set(layerNum, scores);
 
       if (worstOverlapMove) {
         const overlapThresh = thresholds['layer-bond-overlap'] || {};
@@ -1034,7 +679,6 @@ export class StructuralAnalyzer {
     await new Promise(r => setTimeout(r, 0));
 
     // Overhangs (uses cached grids, so fast)
-    this._analyzeOverhangs(layerMoves, thresholds, profile);
 
     if (onProgress) onProgress(1.0);
   }
