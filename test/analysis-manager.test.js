@@ -87,6 +87,32 @@ describe('AnalysisManager', () => {
     assert.strictEqual(stats.avg, 0.5);
   });
 
+  it('getOverlayStatsGlobal computes min/max/avg across every layer, not just one', () => {
+    const mgr = new AnalysisManager();
+    const engine = new MockEngine('a', [{ id: 'stat-test', label: 'S', unit: '' }]);
+    const values = { 0: [0.2, 0.4], 1: [0.6, 0.8] };
+    engine.getOverlayData = (overlayId, layerNum, moveIndex) => values[layerNum][moveIndex] ?? 0;
+    mgr.register(engine);
+    const layerMoves = {
+      0: [
+        { extrude: true, x1: 0, y1: 0, x2: 10, y2: 0 },
+        { extrude: true, x1: 10, y1: 0, x2: 20, y2: 0 },
+      ],
+      1: [
+        { extrude: true, x1: 0, y1: 0, x2: 10, y2: 0 },
+        { extrude: true, x1: 10, y1: 0, x2: 20, y2: 0 },
+      ],
+    };
+    const stats = mgr.getOverlayStatsGlobal('stat-test', layerMoves);
+    assert.strictEqual(stats.min, 0.2);
+    assert.strictEqual(stats.max, 0.8);
+    assert.strictEqual(stats.avg, 0.5);
+
+    // Per-layer stats for layer 0 alone should differ from the whole-print stats.
+    const layerStats = mgr.getOverlayStats('stat-test', 0, layerMoves);
+    assert.strictEqual(layerStats.max, 0.4);
+  });
+
   it('analyzeEager does not leave stale lazy-engine results marked analyzed after a file switch', () => {
     const mgr = new AnalysisManager();
     const eager = new MockEngine('motion', []);
