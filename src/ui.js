@@ -3317,6 +3317,7 @@ function setView(view) {
   document.getElementById('viewerWrap').classList.toggle('active', isViewer);
   document.getElementById('referenceView').classList.toggle('hidden', !isRef);
   document.getElementById('warpControls').classList.toggle('hidden', view !== 'warp');
+  document.getElementById('realisticControls').classList.toggle('hidden', view === 'warp');
 
   // Stats overlay visibility
   if (typeof StatsOverlay !== 'undefined') {
@@ -3324,7 +3325,7 @@ function setView(view) {
   }
 
   // Hide toolbar tools when in reference view
-  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow', 'realisticControls'];
+  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow'];
   toolbarTools.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = isRef ? 'none' : '';
@@ -3952,10 +3953,13 @@ function simSkipPrev() {
   if (wasPlaying) startSimulation();
 }
 
-function toggleRealistic(on) {
+async function toggleRealistic(on) {
   realisticMode = on;
   localStorage.setItem('gcode_realistic', on ? '1' : '0');
+  // A heatmap would hide the strands, so picking Realistic leaves it
+  if (on && colorMode !== 'motion-type') await setColorMode('motion-type');
   viewer.clearBuffers();
+  viewer._syncRenderSwitch();
   if (currentView === 'visual') viewer.render(viewer.currentLayer);
 }
 

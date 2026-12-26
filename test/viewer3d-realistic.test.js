@@ -33,3 +33,19 @@ describe('GcodeViewer3D.isRealisticActive', () => {
     assert.strictEqual(active({}), false);
   });
 });
+
+describe('GcodeViewer3D view switch', () => {
+  after(() => { delete globalThis.document; });
+
+  it('marks the side that is actually being drawn', () => {
+    const state = {};
+    globalThis.document = {
+      getElementById: id => ({ classList: { toggle: (_, on) => { state[id] = on; } } }),
+    };
+    const sync = realistic => GcodeViewer3D.prototype._syncRenderSwitch.call({ isRealisticActive: () => realistic });
+    sync(true);
+    assert.deepStrictEqual(state, { renderToolpathBtn: false, realisticToggle: true });
+    sync(false);
+    assert.deepStrictEqual(state, { renderToolpathBtn: true, realisticToggle: false });
+  });
+});

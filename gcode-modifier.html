@@ -351,7 +351,9 @@ main { display: flex; flex: 1; overflow: hidden; }
 .cross-section-controls button { padding: 2px 10px; font-size: 11px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text); cursor: pointer; }
 .cross-section-controls button:hover { background: var(--accent); color: #fff; }
 #crossSectionToggle.active { background: var(--accent); color: #fff; }
-.realistic-status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 4px; background: var(--surface2); color: var(--text); font-size: 12px; pointer-events: none; }
+.render-toggle { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.render-toggle.hidden { display: none; }
+.realistic-status { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 4px; background: var(--surface2); color: var(--text); font-size: 12px; pointer-events: none; }
 .filament-picker { position: absolute; top: 48px; right: 12px; width: 240px; max-height: 60%; overflow-y: auto; padding: 8px; border-radius: 6px; background: var(--surface2); color: var(--text); font-size: 12px; z-index: 5; }
 .filament-title { font-weight: 600; margin-bottom: 6px; }
 .filament-row { margin-bottom: 8px; }
@@ -1261,7 +1263,6 @@ main { display: flex; flex: 1; overflow: hidden; }
         <button class="hole-detect-btn" id="editModeToggle" onclick="toggleEditMode()" title="Select and delete moves">Edit</button>
         <button class="hole-detect-btn" id="crossSectionToggle" onclick="toggleCrossSection()" title="Cross-section view (X)">Cross-Section</button>
         <button class="hole-detect-btn" id="flowArrowsToggle" onclick="toggleFlowArrows()" title="Flow direction arrows (D)" data-tooltip="Show directional arrows along print paths (D)">Arrows</button>
-        <label class="vortek-toggle" id="realisticControls" title="Show the print as solid strands in filament color"><input type="checkbox" id="realisticToggle" onchange="toggleRealistic(this.checked)"> Realistic</label>
         <span id="vortekControls" class="is-off"><label class="vortek-toggle"><input type="checkbox" id="vortekHudToggle" checked onchange="toggleVortekHud(this.checked)"> Vortek toolhead</label> <span id="vortekBadge" class="vortek-badge"></span></span>
         <button class="hole-detect-btn" id="compareToggle" onclick="toggleCompareMode()" title="Layer comparison (C)" data-tooltip="Compare current layer with another layer or file (C)">Compare</button>
         <div class="color-picker-row" id="colorPickerRow">
@@ -1292,6 +1293,10 @@ main { display: flex; flex: 1; overflow: hidden; }
       <div class="viewer-wrap" id="viewerWrap">
         <div class="viewer-canvas-area">
         <canvas id="viewerCanvas"></canvas>
+        <div class="view-toggle render-toggle" id="realisticControls">
+          <button class="active" id="renderToolpathBtn" onclick="toggleRealistic(false)" title="Toolpaths colored by motion type">Toolpath</button>
+          <button id="realisticToggle" onclick="toggleRealistic(true)" title="The print as solid strands in filament color">Realistic</button>
+        </div>
         <div id="insightsBadge" class="insights-badge" style="display:none;" onclick="toggleInsightsPanel()" data-tooltip="Contextual suggestions and diagnostic findings">
           <span id="insightsCount">0</span> issues
         </div>
@@ -13145,6 +13150,12 @@ class GcodeViewer3D {
       !(typeof LayerComparison !== 'undefined' && LayerComparison.active);
   }
 
+  _syncRenderSwitch() {
+    const realistic = this.isRealisticActive();
+    document.getElementById('renderToolpathBtn')?.classList.toggle('active', !realistic);
+    document.getElementById('realisticToggle')?.classList.toggle('active', realistic);
+  }
+
   // Coalesces bursts of input events into one frame
   requestRender() {
     if (this._renderQueued) return;
@@ -13692,6 +13703,7 @@ class GcodeViewer3D {
     const realistic = this.isRealisticActive() && this._drawRealistic(mvp, layerNum);
     if (!realistic) this._setRealisticStatus('');
     if (!this.review) {
+      this._syncRenderSwitch();
       if (realistic) FilamentPicker.render(this.canvas.parentElement, this._p(), filamentOverrides, () => this.render(this.currentLayer));
       else FilamentPicker.hide();
     }
@@ -18908,6 +18920,7 @@ function setView(view) {
   document.getElementById('viewerWrap').classList.toggle('active', isViewer);
   document.getElementById('referenceView').classList.toggle('hidden', !isRef);
   document.getElementById('warpControls').classList.toggle('hidden', view !== 'warp');
+  document.getElementById('realisticControls').classList.toggle('hidden', view === 'warp');
 
   // Stats overlay visibility
   if (typeof StatsOverlay !== 'undefined') {
@@ -18915,7 +18928,7 @@ function setView(view) {
   }
 
   // Hide toolbar tools when in reference view
-  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow', 'realisticControls'];
+  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow'];
   toolbarTools.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = isRef ? 'none' : '';
@@ -19543,10 +19556,13 @@ function simSkipPrev() {
   if (wasPlaying) startSimulation();
 }
 
-function toggleRealistic(on) {
+async function toggleRealistic(on) {
   realisticMode = on;
   localStorage.setItem('gcode_realistic', on ? '1' : '0');
+  // A heatmap would hide the strands, so picking Realistic leaves it
+  if (on && colorMode !== 'motion-type') await setColorMode('motion-type');
   viewer.clearBuffers();
+  viewer._syncRenderSwitch();
   if (currentView === 'visual') viewer.render(viewer.currentLayer);
 }
 
@@ -20261,7 +20277,7 @@ let dragModId = null;
 let currentView = 'code';
 
 const viewer = new GcodeViewer3D('viewerCanvas');
-document.getElementById('realisticToggle').checked = realisticMode;
+viewer._syncRenderSwitch();
 ToolheadHUD.init(document.getElementById('toolheadHud'));
 
 // Update computed info when insert height changes

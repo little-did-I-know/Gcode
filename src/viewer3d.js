@@ -443,6 +443,12 @@ export class GcodeViewer3D {
       !(typeof LayerComparison !== 'undefined' && LayerComparison.active);
   }
 
+  _syncRenderSwitch() {
+    const realistic = this.isRealisticActive();
+    document.getElementById('renderToolpathBtn')?.classList.toggle('active', !realistic);
+    document.getElementById('realisticToggle')?.classList.toggle('active', realistic);
+  }
+
   // Coalesces bursts of input events into one frame
   requestRender() {
     if (this._renderQueued) return;
@@ -990,6 +996,7 @@ export class GcodeViewer3D {
     const realistic = this.isRealisticActive() && this._drawRealistic(mvp, layerNum);
     if (!realistic) this._setRealisticStatus('');
     if (!this.review) {
+      this._syncRenderSwitch();
       if (realistic) FilamentPicker.render(this.canvas.parentElement, this._p(), filamentOverrides, () => this.render(this.currentLayer));
       else FilamentPicker.hide();
     }
