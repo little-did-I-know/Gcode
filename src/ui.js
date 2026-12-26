@@ -1135,6 +1135,7 @@ async function loadFileFromReader(e, file, isBgcode) {
   }
 
   holeDetector.clearCache();
+  filamentOverrides = {};
   viewer.clearBuffers();
   updateVortekUI();
   insertManager.clear();
@@ -3316,6 +3317,7 @@ function setView(view) {
   document.getElementById('viewerWrap').classList.toggle('active', isViewer);
   document.getElementById('referenceView').classList.toggle('hidden', !isRef);
   document.getElementById('warpControls').classList.toggle('hidden', view !== 'warp');
+  document.getElementById('realisticControls').classList.toggle('hidden', view === 'warp');
 
   // Stats overlay visibility
   if (typeof StatsOverlay !== 'undefined') {
@@ -3951,8 +3953,20 @@ function simSkipPrev() {
   if (wasPlaying) startSimulation();
 }
 
+async function toggleRealistic(on) {
+  realisticMode = on;
+  localStorage.setItem('gcode_realistic', on ? '1' : '0');
+  // A heatmap would hide the strands, so picking Realistic leaves it
+  if (on && colorMode !== 'motion-type') await setColorMode('motion-type');
+  viewer.clearBuffers();
+  viewer._syncRenderSwitch();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function stopSimulation() {
+  const wasPlaying = simulationPlaying;
   simulationPlaying = false;
+  if (wasPlaying && viewer.isRealisticActive()) viewer.requestRender(); // full detail at rest
   if (simulationRafId) {
     cancelAnimationFrame(simulationRafId);
     simulationRafId = null;

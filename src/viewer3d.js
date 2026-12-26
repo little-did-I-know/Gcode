@@ -1,4 +1,7 @@
 // ===== GCODE VIEWER (old Canvas 2D removed — now using GcodeViewer3D) =====
+import { RealisticRenderer } from './realistic.js';
+import { resolveFilamentColor } from './beads.js';
+import { FilamentPicker } from './filament-picker.js';
 
 export class GcodeViewer3D {
   constructor(canvasId, opts = {}) {
@@ -432,6 +435,110 @@ export class GcodeViewer3D {
     return result;
   }
 
+  // Realistic replaces the flat toolpaths only in the plain motion-type 3D view
+  isRealisticActive() {
+    return !this.review && !this._warpViewActive &&
+      typeof realisticMode !== 'undefined' && realisticMode &&
+      colorMode === 'motion-type' &&
+      !(typeof LayerComparison !== 'undefined' && LayerComparison.active);
+  }
+
+  _syncRenderSwitch() {
+    const realistic = this.isRealisticActive();
+    document.getElementById('renderToolpathBtn')?.classList.toggle('active', !realistic);
+    document.getElementById('realisticToggle')?.classList.toggle('active', realistic);
+  }
+
+  // Coalesces bursts of input events into one frame
+  requestRender() {
+    if (this._renderQueued) return;
+    this._renderQueued = true;
+    requestAnimationFrame(() => {
+      this._renderQueued = false;
+      this.render(this.currentLayer);
+    });
+  }
+
+  // Returns false when the flat view has to be drawn instead
+  _drawRealistic(mvp, layerNum) {
+    if (this._realisticFailed) return false;
+    const p = this._p();
+    if (p.parsing) { // half-parsed data: anything built now would be stale or partial
+      this._realistic?.clear();
+      return false;
+    }
+    try {
+      this._realistic ||= new RealisticRenderer(this.gl);
+    } catch (err) {
+      console.error(err);
+      this._realisticFailed = true;
+      showToast('Realistic view is not available on this graphics card', 'warning');
+      return false;
+    }
+
+    const isVisible = move => {
+      const upper = move.type.toUpperCase();
+      return motionTypeVisibility[MOTION_TYPE_ALIASES[upper] || upper] !== false;
+    };
+    const progress = this._realistic.build(p, this.maxVisibleLayer, isVisible);
+    this._setRealisticStatus(progress.done || progress.tooLarge ? ''
+      : `Building realistic view\u2026 ${Math.floor(progress.built / progress.total * 100)}%`);
+    if (progress.tooLarge) {
+      if (!this._tooLargeShown) showToast('This print is too large for Realistic view', 'warning');
+      this._tooLargeShown = true;
+      return false;
+    }
+
+    const colors = new Float32Array(96);
+    for (let slot = 0; slot < 32; slot++) {
+      const hex = resolveFilamentColor(slot, filamentOverrides, p.filamentColours);
+      colors.set(this._hexToRgb(hex).slice(0, 3), slot * 3);
+    }
+    // Key light stays a little to one side of the camera
+    const azimuth = this.cam.rotZ + 0.6;
+    const elevation = 0.8;
+    this._realistic.draw({
+      mvp, colors,
+      lightDir: [Math.cos(elevation) * Math.sin(azimuth), Math.cos(elevation) * Math.cos(azimuth), Math.sin(elevation)],
+      clipPlane: this.clipPlane,
+      topLayer: this.maxVisibleLayer,
+      currentLayer: layerNum,
+      moveLimit: this.simulating ? this.simMoveIndex : null,
+      light: this._dragging || !!this._wheelTimer ||
+        (typeof simulationPlaying !== 'undefined' && simulationPlaying),
+    });
+
+    // Overlays drawn after this expect the flat shader to be bound
+    const gl = this.gl;
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(this.u_mvp, false, mvp);
+    gl.uniform4fv(this.u_clipPlane, this.clipPlane || [0, 0, 0, 0]);
+    gl.uniform1f(this.u_alphaOverride, -1.0);
+
+    const activeMove = this.simulating ? p.layerMoves[layerNum]?.[this.simMoveIndex] : null;
+    if (activeMove) {
+      const color = this._hexToRgb(typeof highlightColor !== 'undefined' ? highlightColor : '#ff3333');
+      this._drawMoveHighlight(mvp, activeMove, color, 1.0, 0.25, 1.0);
+      gl.useProgram(this.prog);
+      gl.uniformMatrix4fv(this.u_mvp, false, mvp);
+    }
+
+    if (!progress.done && currentView === 'visual') this.requestRender();
+    return true;
+  }
+
+  _setRealisticStatus(text) {
+    let el = this._statusEl;
+    if (!el) {
+      if (!text) return;
+      el = this._statusEl = document.createElement('div');
+      el.className = 'realistic-status';
+      this.canvas.parentElement.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.display = text ? '' : 'none';
+  }
+
   _drawCompareLayer(mvp) {
     if (typeof LayerComparison === 'undefined' || !LayerComparison.active) return;
 
@@ -522,6 +629,9 @@ export class GcodeViewer3D {
     this.layerBuffers.clear();
     this.moveOffsets.clear();
     this._clearWarpMesh();
+    this._realistic?.clear();
+    this._tooLargeShown = false;
+    this._setRealisticStatus('');
   }
 
   _clearWarpMesh() {
@@ -868,6 +978,8 @@ export class GcodeViewer3D {
 
     // Warp mesh view: draw surface mesh instead of toolpath lines
     if (this._warpViewActive) {
+      this._setRealisticStatus('');
+      if (!this.review) FilamentPicker.hide();
       const mesh = this._buildWarpMesh(layerNum, this._warpDeformScale);
       if (mesh) {
         gl.useProgram(this.prog);
@@ -881,12 +993,20 @@ export class GcodeViewer3D {
       return;
     }
 
+    const realistic = this.isRealisticActive() && this._drawRealistic(mvp, layerNum);
+    if (!realistic) this._setRealisticStatus('');
+    if (!this.review) {
+      this._syncRenderSwitch();
+      if (realistic) FilamentPicker.render(this.canvas.parentElement, this._p(), filamentOverrides, () => this.render(this.currentLayer));
+      else FilamentPicker.hide();
+    }
+
     // Draw layers 0..maxVisibleLayer
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.u_mvp, false, mvp);
     gl.uniform4fv(this.u_clipPlane, this.clipPlane || [0, 0, 0, 0]);
 
-    for (let ln = 0; ln <= this.maxVisibleLayer; ln++) {
+    for (let ln = 0; !realistic && ln <= this.maxVisibleLayer; ln++) {
       const buf = this._buildLayerGeometry(ln);
       if (!buf) continue;
 
@@ -1615,7 +1735,7 @@ export class GcodeViewer3D {
       }
 
       this._lastMouse = { x: e.clientX, y: e.clientY };
-      this.render(this.currentLayer);
+      this.requestRender();
       this._cameraChanged();
     });
 
@@ -1790,7 +1910,11 @@ export class GcodeViewer3D {
       if (typeof StatsOverlay !== 'undefined') StatsOverlay.clearHoverInfo();
     });
 
-    window.addEventListener('mouseup', () => { this._dragging = false; });
+    window.addEventListener('mouseup', () => {
+      const wasDragging = this._dragging;
+      this._dragging = false;
+      if (wasDragging && this.isRealisticActive()) this.requestRender(); // back to full detail
+    });
 
     // Scroll to zoom
     c.addEventListener('wheel', e => {
@@ -1798,7 +1922,9 @@ export class GcodeViewer3D {
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
       this.cam.zoom *= factor;
       this.cam.zoom = Math.max(0.1, Math.min(50, this.cam.zoom));
-      this.render(this.currentLayer);
+      clearTimeout(this._wheelTimer);
+      this._wheelTimer = setTimeout(() => { this._wheelTimer = null; this.requestRender(); }, 150);
+      this.requestRender();
       this._cameraChanged();
     }, { passive: false });
 
@@ -1832,7 +1958,7 @@ export class GcodeViewer3D {
         this.cam.rotZ -= dx * 0.005;
         this.cam.rotX = Math.max(0.01, Math.min(Math.PI / 2 - 0.01, this.cam.rotX + dy * 0.005));
         this._lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        this.render(this.currentLayer);
+        this.requestRender();
         this._cameraChanged();
       } else if (e.touches.length === 2) {
         // Pinch zoom
@@ -1858,7 +1984,8 @@ export class GcodeViewer3D {
         }
         lastTouchDist = dist;
         lastTouchMid = mid;
-        this.render(this.currentLayer);
+        this._dragging = true; // lighter strands while pinching
+        this.requestRender();
         this._cameraChanged();
       }
     }, { passive: false });
@@ -1867,6 +1994,7 @@ export class GcodeViewer3D {
       this._dragging = false;
       lastTouchDist = 0;
       lastTouchMid = null;
+      if (this.isRealisticActive()) this.requestRender();
     });
 
 
