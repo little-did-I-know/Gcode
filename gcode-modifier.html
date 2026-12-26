@@ -351,6 +351,17 @@ main { display: flex; flex: 1; overflow: hidden; }
 .cross-section-controls button { padding: 2px 10px; font-size: 11px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text); cursor: pointer; }
 .cross-section-controls button:hover { background: var(--accent); color: #fff; }
 #crossSectionToggle.active { background: var(--accent); color: #fff; }
+.realistic-status { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 4px; background: var(--surface2); color: var(--text); font-size: 12px; pointer-events: none; }
+.filament-picker { position: absolute; top: 48px; right: 12px; width: 240px; max-height: 60%; overflow-y: auto; padding: 8px; border-radius: 6px; background: var(--surface2); color: var(--text); font-size: 12px; z-index: 5; }
+.filament-title { font-weight: 600; margin-bottom: 6px; }
+.filament-row { margin-bottom: 8px; }
+.filament-head { display: flex; align-items: center; gap: 6px; }
+.filament-swatch { width: 26px; height: 22px; padding: 0; border: none; background: none; flex: none; }
+.filament-slot { white-space: nowrap; }
+.filament-search { min-width: 0; flex: 1; font-size: 11px; padding: 2px 4px; background: transparent; color: var(--text); border: 1px solid var(--text-dim); border-radius: 4px; }
+.filament-result, .filament-reset { display: flex; align-items: center; gap: 6px; width: 100%; padding: 3px 4px; border: none; background: none; color: var(--text); font-size: 11px; text-align: left; cursor: pointer; }
+.filament-result:hover, .filament-reset:hover { background: var(--accent-dim); }
+.filament-dot { width: 12px; height: 12px; border-radius: 50%; border: 1px solid var(--text-dim); flex: none; }
 .view-toggle { display: flex; gap: 2px; background: var(--surface2); border-radius: 6px; padding: 2px; }
 .view-toggle button { padding: 4px 12px; border: none; background: none; color: var(--text-dim); border-radius: 4px; font-size: 12px; font-weight: 600; transition: all .15s; }
 .view-toggle button.active { background: var(--accent-dim); color: var(--accent); }
@@ -1250,6 +1261,7 @@ main { display: flex; flex: 1; overflow: hidden; }
         <button class="hole-detect-btn" id="editModeToggle" onclick="toggleEditMode()" title="Select and delete moves">Edit</button>
         <button class="hole-detect-btn" id="crossSectionToggle" onclick="toggleCrossSection()" title="Cross-section view (X)">Cross-Section</button>
         <button class="hole-detect-btn" id="flowArrowsToggle" onclick="toggleFlowArrows()" title="Flow direction arrows (D)" data-tooltip="Show directional arrows along print paths (D)">Arrows</button>
+        <label class="vortek-toggle" id="realisticControls" title="Show the print as solid strands in filament color"><input type="checkbox" id="realisticToggle" onchange="toggleRealistic(this.checked)"> Realistic</label>
         <span id="vortekControls" class="is-off"><label class="vortek-toggle"><input type="checkbox" id="vortekHudToggle" checked onchange="toggleVortekHud(this.checked)"> Vortek toolhead</label> <span id="vortekBadge" class="vortek-badge"></span></span>
         <button class="hole-detect-btn" id="compareToggle" onclick="toggleCompareMode()" title="Layer comparison (C)" data-tooltip="Compare current layer with another layer or file (C)">Compare</button>
         <div class="color-picker-row" id="colorPickerRow">
@@ -4225,6 +4237,54 @@ class GcodeParser {
     this.skippedLines = 0;
     this.vortek = { detected: false, changeCount: 0, filaments: [] };
     this.toolChanges = [];
+    this._resetStrandState();
+  }
+
+  _resetStrandState() {
+    this.strandEvents = [];
+    this.filamentColours = [];
+    this.filamentDiameters = [];
+  }
+
+  // Records what the Realistic view needs: filament slot and bead size as change events,
+  // plus the header colours and diameters (slicers write these at either end of the file).
+  _scanStrandLine(line, i) {
+    let key, value, m;
+    if (line.charCodeAt(0) === 84) { // 'T'
+      m = line.match(/^T(\d+)(?=\s|;|$)/);
+      if (!m || Number(m[1]) >= 32) return; // T255 / T1000 are not filaments
+      key = 'tool';
+      value = Number(m[1]);
+    } else if ((m = line.match(/^;\s*(?:LINE_WIDTH|WIDTH):\s*([\d.]+)/))) {
+      key = 'width';
+      value = parseFloat(m[1]);
+    } else if ((m = line.match(/^;\s*(?:LAYER_HEIGHT|HEIGHT):\s*([\d.]+)/))) {
+      key = 'height';
+      value = parseFloat(m[1]);
+    } else {
+      if (!this.filamentColours.length && (m = line.match(/^;\s*filament_colour\s*=\s*(.*)$/))) {
+        this.filamentColours = m[1].split(';').map(c => c.trim())
+          .map(c => HEX_COLOR_RE.test(c) ? c.slice(0, 7) : null);
+      } else if (!this.filamentDiameters.length && (m = line.match(/^;\s*filament_diameter\s*[:=]\s*(.*)$/))) {
+        this.filamentDiameters = m[1].split(',').map(Number).filter(d => d > 0);
+      }
+      return;
+    }
+    const last = this.strandEvents[this.strandEvents.length - 1] || { tool: 0, width: null, height: null };
+    if (last[key] !== value) this.strandEvents.push({ ...last, [key]: value, lineIndex: i });
+  }
+
+  // Filament slot and bead size in effect at `lineIndex`.
+  strandStateAt(lineIndex) {
+    const events = this.strandEvents;
+    let lo = 0, hi = events.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (events[mid].lineIndex <= lineIndex) lo = mid + 1; else hi = mid;
+    }
+    if (lo === 0) return { tool: 0, width: null, height: null };
+    const { tool, width, height } = events[lo - 1];
+    return { tool, width, height };
   }
 
   // Collects Bambu H2C / Vortek signals into the per-parse state `vs` and records tool changes
@@ -4286,6 +4346,7 @@ class GcodeParser {
   }
 
   async parseAsync(text, fileName, onProgress) {
+    this.parsing = true; // state below is incomplete until this is false again
     this.fileName = fileName;
     this.lines = text.split(/\r?\n/);
     this.slicerType = this._detectSlicer(this.lines);
@@ -4297,6 +4358,7 @@ class GcodeParser {
     this.skippedLines = 0;
     this.vortek = { detected: false, changeCount: 0, filaments: [] };
     this.toolChanges = [];
+    this._resetStrandState();
     const vs ={ h2cHeader: false, m620N: false, m632: false, colours: null, types: null, nozzleMap: null };
 
     let currentLayer = null;
@@ -4523,6 +4585,8 @@ class GcodeParser {
         this._scanVortekLine(line, i, vs, currentLayer, curX, curY, curZ);
       }
 
+      if (firstChar === 59 || firstChar === 84) this._scanStrandLine(line, i);
+
       // Track extrusion mode
       if (/^M83(\s|;|$)/.test(line)) relativeE = true;
       if (/^M82(\s|;|$)/.test(line)) relativeE = false;
@@ -4680,6 +4744,7 @@ class GcodeParser {
     // Sanitize bounds
     if (!isFinite(this.bounds.minX)) this.bounds = { minX: 0, maxX: 256, minY: 0, maxY: 256 };
 
+    this.parsing = false;
     return this.layers;
   }
 
@@ -11909,7 +11974,736 @@ const ToolheadHUD = {
   }
 };
 
+// Generated by scripts/make-filament-colors.js. Do not edit by hand.
+// Material, colour name and hex from BambuStudio (https://github.com/bambulab/BambuStudio),
+// resources/profiles/BBL/filament/filaments_color_codes.json
+const FILAMENT_CATALOG = [
+  ["ABS-GF","Black","#000000"],
+  ["ABS-GF","Blue","#0C3B95"],
+  ["ABS-GF","Gray","#C6C6C6"],
+  ["ABS-GF","Green","#61BF36"],
+  ["ABS-GF","Orange","#F48438"],
+  ["ABS-GF","Red","#E83100"],
+  ["ABS-GF","White","#FFFFFF"],
+  ["ABS-GF","Yellow","#FFE133"],
+  ["ABS","Azure","#489FDF"],
+  ["ABS","Bambu Green","#00AE42"],
+  ["ABS","Beige","#DFD1A7"],
+  ["ABS","Black","#000000"],
+  ["ABS","Blue","#0A2CA5"],
+  ["ABS","Lavender","#7248BD"],
+  ["ABS","Mint","#7AE1BF"],
+  ["ABS","Navy Blue","#0C2340"],
+  ["ABS","Olive","#789D4A"],
+  ["ABS","Orange","#FF6A13"],
+  ["ABS","Purple","#AF1685"],
+  ["ABS","Red","#D32941"],
+  ["ABS","Silver","#87909A"],
+  ["ABS","Tangerine Yellow","#FFC72C"],
+  ["ABS","White","#FFFFFF"],
+  ["ABS","Yellow","#FCE900"],
+  ["ASA Aero","White","#F5F1DD"],
+  ["ASA-CF","Black","#000000"],
+  ["ASA","Black","#000000"],
+  ["ASA","Blue","#2140B4"],
+  ["ASA","Gray","#8A949E"],
+  ["ASA","Green","#00A6A0"],
+  ["ASA","Red","#E02928"],
+  ["ASA","White","#FFFAF2"],
+  ["PA6-CF","Black","#000000"],
+  ["PA6-GF","Black","#000000"],
+  ["PA6-GF","Blue","#75AED8"],
+  ["PA6-GF","Brown","#5B492F"],
+  ["PA6-GF","Gray","#353533"],
+  ["PA6-GF","Lime","#C5ED48"],
+  ["PA6-GF","Orange","#FF4800"],
+  ["PA6-GF","White","#EAEAE4"],
+  ["PA6-GF","Yellow","#FFCE00"],
+  ["PAHT-CF","Black","#000000"],
+  ["PC FR","Black","#000000"],
+  ["PC FR","Gray","#A8A8AA"],
+  ["PC FR","White","#FFFFFF"],
+  ["PC","Black","#000000"],
+  ["PC","Clear Black","#686865"],
+  ["PC","Transparent","#000000"],
+  ["PC","White","#FFFFFF"],
+  ["PET-CF","Black","#000000"],
+  ["PETG Basic","Black","#000000"],
+  ["PETG Basic","Bright Green","#97D700"],
+  ["PETG Basic","Dark Beige","#DBC8B6"],
+  ["PETG Basic","Dark Brown","#4F2C1D"],
+  ["PETG Basic","Gray","#7F7E83"],
+  ["PETG Basic","Green","#009639"],
+  ["PETG Basic","Hot Pink","#F277C6"],
+  ["PETG Basic","Misty Blue","#688197"],
+  ["PETG Basic","Navy Blue","#0086D6"],
+  ["PETG Basic","Orange","#FF671F"],
+  ["PETG Basic","Pine Green","#034638"],
+  ["PETG Basic","Purple","#8A75D1"],
+  ["PETG Basic","Red","#D6001C"],
+  ["PETG Basic","Reflex Blue","#001489"],
+  ["PETG Basic","Sunflower Yellow","#FFB81C"],
+  ["PETG Basic","White","#FFFFFF"],
+  ["PETG Basic","Yellow","#FCE300"],
+  ["PETG HF","Black","#000000"],
+  ["PETG HF","Blue","#002E96"],
+  ["PETG HF","Cream","#F9DFB9"],
+  ["PETG HF","Dark Gray","#515151"],
+  ["PETG HF","Forest Green","#39541A"],
+  ["PETG HF","Gray","#ADB1B2"],
+  ["PETG HF","Green","#00AE42"],
+  ["PETG HF","Lake Blue","#1F79E5"],
+  ["PETG HF","Lime Green","#6EE53C"],
+  ["PETG HF","Orange","#F75403"],
+  ["PETG HF","Peanut Brown","#875718"],
+  ["PETG HF","Red","#BC0900"],
+  ["PETG HF","White","#FFFFFF"],
+  ["PETG HF","Yellow","#FFD00B"],
+  ["PETG Matte","Avocado Green","#BCE194"],
+  ["PETG Matte","Baby Blue","#B9D9EB"],
+  ["PETG Matte","Black","#000000"],
+  ["PETG Matte","Caramel","#BF9474"],
+  ["PETG Matte","Cyan","#00A9E0"],
+  ["PETG Matte","Dark Blue","#003087"],
+  ["PETG Matte","Gray","#7F7E83"],
+  ["PETG Matte","Hot Pink","#EF4A81"],
+  ["PETG Matte","Lime","#C0DF16"],
+  ["PETG Matte","Orange","#FF671F"],
+  ["PETG Matte","Pink","#FABBCB"],
+  ["PETG Matte","Red","#D6001C"],
+  ["PETG Matte","Rose Beige","#F0BDA5"],
+  ["PETG Matte","Turquoise","#00C7B1"],
+  ["PETG Matte","Violet","#A7A4E0"],
+  ["PETG Matte","White","#FFFFFF"],
+  ["PETG Matte","Yellow","#FFD100"],
+  ["PETG Translucent","Clear","#000000"],
+  ["PETG Translucent","Translucent Brown","#C9A381"],
+  ["PETG Translucent","Translucent Gray","#8E8E8E"],
+  ["PETG Translucent","Translucent Light Blue","#61B0FF"],
+  ["PETG Translucent","Translucent Olive","#748C45"],
+  ["PETG Translucent","Translucent Orange","#FF911A"],
+  ["PETG Translucent","Translucent Pink","#F9C1BD"],
+  ["PETG Translucent","Translucent Purple","#D6ABFF"],
+  ["PETG Translucent","Translucent Teal","#77EDD7"],
+  ["PETG-CF","Black","#000000"],
+  ["PETG-CF","Brick Red","#9F332A"],
+  ["PETG-CF","Indigo Blue","#324585"],
+  ["PETG-CF","Malachite Green","#16B08E"],
+  ["PETG-CF","Titan Gray","#565656"],
+  ["PETG-CF","Violet Purple","#583061"],
+  ["PLA Aero","Black","#000000"],
+  ["PLA Aero","Gray","#CDCECA"],
+  ["PLA Aero","White","#FFFFFF"],
+  ["PLA Basic","Arctic Whisper","#9CDBD9"],
+  ["PLA Basic","Bambu Green","#00AE42"],
+  ["PLA Basic","Beige","#F7E6DE"],
+  ["PLA Basic","Black","#000000"],
+  ["PLA Basic","Blue Gray","#5B6579"],
+  ["PLA Basic","Blue","#0A2989"],
+  ["PLA Basic","Blueberry Bubblegum","#6FCAEF"],
+  ["PLA Basic","Bright Green","#BECF00"],
+  ["PLA Basic","Bronze","#847D48"],
+  ["PLA Basic","Brown","#9D432C"],
+  ["PLA Basic","Cobalt Blue","#0056B8"],
+  ["PLA Basic","Cocoa Brown","#6F5034"],
+  ["PLA Basic","Cotton Candy Cloud","#E7C1D5"],
+  ["PLA Basic","Cyan","#0086D6"],
+  ["PLA Basic","Dark Gray","#545454"],
+  ["PLA Basic","Dusk Glare","#CE4406"],
+  ["PLA Basic","Gold","#E4BD68"],
+  ["PLA Basic","Gray","#8E9089"],
+  ["PLA Basic","Hot Pink","#F5547C"],
+  ["PLA Basic","Indigo Purple","#482960"],
+  ["PLA Basic","Jade White","#FFFFFF"],
+  ["PLA Basic","Light Gray","#D1D3D5"],
+  ["PLA Basic","Magenta","#EC008C"],
+  ["PLA Basic","Maroon Red","#9D2235"],
+  ["PLA Basic","Mint Lime","#B6FF43"],
+  ["PLA Basic","Mistletoe Green","#3F8E43"],
+  ["PLA Basic","Ocean to Meadow","#307FE2"],
+  ["PLA Basic","Orange","#FF6A13"],
+  ["PLA Basic","Pink Citrus","#F78F77"],
+  ["PLA Basic","Pink","#F55A74"],
+  ["PLA Basic","Pumpkin Orange","#FF9016"],
+  ["PLA Basic","Purple","#5E43B7"],
+  ["PLA Basic","Red","#C12E1F"],
+  ["PLA Basic","Silver","#A6A9AA"],
+  ["PLA Basic","Solar Breeze","#E94B3C"],
+  ["PLA Basic","Sunflower Yellow","#FEC600"],
+  ["PLA Basic","Turquoise","#00B1B7"],
+  ["PLA Basic","Yellow","#F4EE2A"],
+  ["PLA Dynamic","UV Color Changing - White to Coral","#FFFFFF"],
+  ["PLA Galaxy","Brown","#684A43"],
+  ["PLA Galaxy","Green","#3B665E"],
+  ["PLA Galaxy","Nebulae","#424379"],
+  ["PLA Galaxy","Purple","#594177"],
+  ["PLA Glow","Glow Blue","#7AC0E9"],
+  ["PLA Glow","Glow Green","#A1FFAC"],
+  ["PLA Glow","Glow Orange","#FF9D5B"],
+  ["PLA Glow","Glow Pink","#F17B8F"],
+  ["PLA Glow","Glow Yellow","#F8FF80"],
+  ["PLA Lite","Black","#000000"],
+  ["PLA Lite","Blue","#004EA8"],
+  ["PLA Lite","Cocoa Brown","#745335"],
+  ["PLA Lite","Cyan","#4DAFDA"],
+  ["PLA Lite","Dark Gray","#8C8B8C"],
+  ["PLA Lite","Gray","#999D9D"],
+  ["PLA Lite","Green","#00BB31"],
+  ["PLA Lite","Matte Beige","#ECC3B2"],
+  ["PLA Lite","Orange","#FF671F"],
+  ["PLA Lite","Red","#C6001A"],
+  ["PLA Lite","Sunflower Yellow","#FFB549"],
+  ["PLA Lite","White","#FFFFFF"],
+  ["PLA Lite","Yellow","#EFE255"],
+  ["PLA Marble","Red Granite","#AD4E38"],
+  ["PLA Marble","White Marble","#F7F3F0"],
+  ["PLA Matte","Apple Green","#C2E189"],
+  ["PLA Matte","Ash Gray","#9B9EA0"],
+  ["PLA Matte","Bone White","#CBC6B8"],
+  ["PLA Matte","Caramel","#AE835B"],
+  ["PLA Matte","Charcoal","#000000"],
+  ["PLA Matte","Dark Blue","#042F56"],
+  ["PLA Matte","Dark Brown","#7D6556"],
+  ["PLA Matte","Dark Chocolate","#4D3324"],
+  ["PLA Matte","Dark Green","#68724D"],
+  ["PLA Matte","Dark Red","#BB3D43"],
+  ["PLA Matte","Desert Tan","#E8DBB7"],
+  ["PLA Matte","Grass Green","#61C680"],
+  ["PLA Matte","Ice Blue","#A3D8E1"],
+  ["PLA Matte","Ivory White","#FFFFFF"],
+  ["PLA Matte","Latte Brown","#D3B7A7"],
+  ["PLA Matte","Lemon Yellow","#F7D959"],
+  ["PLA Matte","Lilac Purple","#AE96D4"],
+  ["PLA Matte","Mandarin Orange","#F99963"],
+  ["PLA Matte","Marine Blue","#0078BF"],
+  ["PLA Matte","Nardo Gray","#757575"],
+  ["PLA Matte","Plum","#950051"],
+  ["PLA Matte","Sakura Pink","#E8AFCF"],
+  ["PLA Matte","Scarlet Red","#DE4343"],
+  ["PLA Matte","Sky Blue","#56B7E6"],
+  ["PLA Matte","Terracotta","#B15533"],
+  ["PLA Metal","Cobalt Blue Metallic","#39699E"],
+  ["PLA Metal","Copper Brown Metallic","#AA6443"],
+  ["PLA Metal","Iridium Gold Metallic","#B39B84"],
+  ["PLA Metal","Iron Gray Metallic","#43403D"],
+  ["PLA Metal","Oxide Green Metallic","#1D7C6A"],
+  ["PLA Palette","Cyan","#0090DA"],
+  ["PLA Palette","Key","#000000"],
+  ["PLA Palette","Magenta","#E24585"],
+  ["PLA Palette","White","#FFFFFF"],
+  ["PLA Palette","Yellow","#FCE300"],
+  ["PLA Pure","Absolute Black","#000000"],
+  ["PLA Pure","Apricot","#FFB673"],
+  ["PLA Pure","Baby Blue","#A4DBE8"],
+  ["PLA Pure","Milky Pink","#F7CED7"],
+  ["PLA Pure","Pure White","#FFFFFF"],
+  ["PLA Silk+","Baby Blue","#A8C6EE"],
+  ["PLA Silk+","Blue","#008BDA"],
+  ["PLA Silk+","Candy Green","#018814"],
+  ["PLA Silk+","Candy Red","#D02727"],
+  ["PLA Silk+","Champagne","#F3CFB2"],
+  ["PLA Silk+","Gold","#F4A925"],
+  ["PLA Silk+","Mint","#96DCB9"],
+  ["PLA Silk+","Pink","#F7ADA6"],
+  ["PLA Silk+","Purple","#8671CB"],
+  ["PLA Silk+","Rose Gold","#BA9594"],
+  ["PLA Silk+","Silver","#C8C8C8"],
+  ["PLA Silk+","Titan Gray","#5F6367"],
+  ["PLA Silk+","White","#FFFFFF"],
+  ["PLA Silk","Aurora Purple","#7F3696"],
+  ["PLA Silk","Blue Hawaii","#418FDE"],
+  ["PLA Silk","Blue","#147BD1"],
+  ["PLA Silk","Copper","#5E4B3C"],
+  ["PLA Silk","Dawn Radiance","#EC984C"],
+  ["PLA Silk","Gilded Rose","#FF9425"],
+  ["PLA Silk","Gold","#E5B03D"],
+  ["PLA Silk","Green","#4CE4A0"],
+  ["PLA Silk","Midnight Blaze","#0047BB"],
+  ["PLA Silk","Mystic Magenta","#720062"],
+  ["PLA Silk","Neon City","#0047BB"],
+  ["PLA Silk","Phantom Blue","#00629B"],
+  ["PLA Silk","Pink","#EEB1C1"],
+  ["PLA Silk","Purple","#854CE4"],
+  ["PLA Silk","Silver","#EAECEB"],
+  ["PLA Silk","South Beach","#F772A4"],
+  ["PLA Silk","Velvet Eclipse (Black-Red)","#000000"],
+  ["PLA Silk","White","#FFFFFF"],
+  ["PLA Sparkle","Alpine Green Sparkle","#3F5443"],
+  ["PLA Sparkle","Classic Gold Sparkle","#CEA629"],
+  ["PLA Sparkle","Crimson Red Sparkle","#792B36"],
+  ["PLA Sparkle","Onyx Black Sparkle","#2D2B28"],
+  ["PLA Sparkle","Royal Purple Sparkle","#483D8B"],
+  ["PLA Sparkle","Slate Gray Sparkle","#8E9089"],
+  ["PLA Tough+","Black","#000000"],
+  ["PLA Tough+","Cyan","#009BD8"],
+  ["PLA Tough+","Gray","#AFB1AE"],
+  ["PLA Tough+","Orange","#DC3A27"],
+  ["PLA Tough+","Silver","#959698"],
+  ["PLA Tough+","White","#FFFFFF"],
+  ["PLA Tough+","Yellow","#F4D53F"],
+  ["PLA Tough","Black","#25282A"],
+  ["PLA Tough","Gray","#515A6C"],
+  ["PLA Tough","Lavender Blue","#6667AB"],
+  ["PLA Tough","Light Blue","#0085AD"],
+  ["PLA Tough","Orange","#FF7F41"],
+  ["PLA Tough","Pine Green","#00482B"],
+  ["PLA Tough","Silver","#898D8D"],
+  ["PLA Tough","Vermilion Red","#DD3C22"],
+  ["PLA Tough","White","#F9F7F4"],
+  ["PLA Tough","Yellow","#FEDB00"],
+  ["PLA Translucent","Blue","#0047BB"],
+  ["PLA Translucent","Cherry Pink","#F5B6CD"],
+  ["PLA Translucent","Ice Blue","#B8CDE9"],
+  ["PLA Translucent","Lavender","#B8ACD6"],
+  ["PLA Translucent","Light Jade","#96D8AF"],
+  ["PLA Translucent","Mellow Yellow","#F5DBAB"],
+  ["PLA Translucent","Orange","#F74E02"],
+  ["PLA Translucent","Purple","#8344B0"],
+  ["PLA Translucent","Red","#B50011"],
+  ["PLA Translucent","Teal","#009FA1"],
+  ["PLA Wood","Black Walnut","#4F3F24"],
+  ["PLA Wood","Classic Birch","#918669"],
+  ["PLA Wood","Clay Brown","#995F11"],
+  ["PLA Wood","Ochre Yellow","#C98935"],
+  ["PLA Wood","Rosewood","#4C241C"],
+  ["PLA Wood","White Oak","#D6CCA3"],
+  ["PLA-CF","Black","#000000"],
+  ["PLA-CF","Burgundy Red","#951E23"],
+  ["PLA-CF","Iris Purple","#69398E"],
+  ["PLA-CF","Jeans Blue","#6E88BC"],
+  ["PLA-CF","Lava Gray","#4D5054"],
+  ["PLA-CF","Matcha Green","#5C9748"],
+  ["PLA-CF","Royal Blue","#2842AD"],
+  ["PPA-CF","Black","#000000"],
+  ["PPS-CF","Black","#000000"],
+  ["PVA","Clear","#F0F1A8"],
+  ["Support for ABS","White","#FFFFFF"],
+  ["Support for PA/PET","Green","#C0DF16"],
+  ["Support for PLA/PETG","Black","#000000"],
+  ["Support for PLA/PETG","Nature","#000000"],
+  ["Support for PLA","White","#FFFFFF"],
+  ["TPU 75A (2.85mm)","Black","#000000"],
+  ["TPU 75A (2.85mm)","Cyan","#00A3E1"],
+  ["TPU 75A (2.85mm)","Dark Green","#617354"],
+  ["TPU 75A (2.85mm)","Dark Ivory","#F1E6B2"],
+  ["TPU 75A (2.85mm)","Grass Green","#7CCC6C"],
+  ["TPU 75A (2.85mm)","Lemon Yellow","#FBDB65"],
+  ["TPU 75A (2.85mm)","Mandarin Orange","#FFA06A"],
+  ["TPU 75A (2.85mm)","Pink","#FABBCB"],
+  ["TPU 75A (2.85mm)","Purple","#AD96DC"],
+  ["TPU 75A (2.85mm)","Red","#E4002B"],
+  ["TPU 85A","Black","#000000"],
+  ["TPU 85A","Light Cyan","#C3E2D6"],
+  ["TPU 85A","Lime Green","#CDEA80"],
+  ["TPU 85A","Neon Orange","#F68B1B"],
+  ["TPU 85A","Rose Beige/Flesh","#F3CFB2"],
+  ["TPU 90A","Black","#000000"],
+  ["TPU 90A","Blaze","#D21B3C"],
+  ["TPU 90A","Cocoa Brown","#5C4738"],
+  ["TPU 90A","Crystal Blue","#7EB4E1"],
+  ["TPU 90A","Frozen","#40B6E4"],
+  ["TPU 90A","Grape Jelly","#D6ABFF"],
+  ["TPU 90A","Quicksilver","#9EA2A2"],
+  ["TPU 90A","White","#FFFFFF"],
+  ["TPU 95A HF","Black","#101820"],
+  ["TPU 95A HF","Blue","#0072CE"],
+  ["TPU 95A HF","Gray","#898D8D"],
+  ["TPU 95A HF","Red","#C8102E"],
+  ["TPU 95A HF","White","#FFFFFF"],
+  ["TPU 95A HF","Yellow","#F3E600"],
+  ["TPU 95A","Black","#000000"],
+  ["TPU 95A","White","#FFFFFF"],
+  ["TPU for AMS","Black","#000000"],
+  ["TPU for AMS","Blue","#5898DD"],
+  ["TPU for AMS","Gray","#939393"],
+  ["TPU for AMS","Neon Green","#90FF1A"],
+  ["TPU for AMS","Red","#ED0000"],
+  ["TPU for AMS","White","#FFFFFF"],
+  ["TPU for AMS","Yellow","#F9EF41"],
+];
+
+// Pure math for the Realistic view: strand size, filament colour, instance packing
+// and the shared strand shape.
+
+const NEUTRAL_FILAMENT = '#b8b8b8';
+// Instance layout: x1, y1, x2, y2, zTop, width, height, filament slot
+const BEAD_FLOATS = 8;
+
+const DEFAULT_LAYER_STEP = 0.2;
+const DEFAULT_BEAD_WIDTH = 0.42;
+const DEFAULT_DIAMETER = 1.75;
+const MIN_BEAD_LENGTH = 0.001;
+
+const clamp = (v, lo, hi) => Math.min(hi, Math.max(lo, v));
+
+function layerStepFor(layers, index) {
+  const z = layers[index]?.zHeight || 0;
+  const below = index > 0 ? layers[index - 1].zHeight || 0 : 0;
+  const step = z - below;
+  return step > 0 ? step : DEFAULT_LAYER_STEP;
+}
+
+function beadSize(move, state, layerStep, diameter = DEFAULT_DIAMETER) {
+  const height = state.height ?? layerStep;
+  let width = state.width;
+  if (width === null || width === undefined) {
+    const length = Math.hypot(move.x2 - move.x1, move.y2 - move.y1);
+    if (move.eLength > 0 && length >= MIN_BEAD_LENGTH) {
+      // Rounded-rectangle cross-section holding the extruded filament volume
+      const area = move.eLength * Math.PI * (diameter / 2) ** 2 / length;
+      width = area / height + height * (1 - Math.PI / 4);
+    } else {
+      width = DEFAULT_BEAD_WIDTH;
+    }
+  }
+  return { width: clamp(width, 0.1, 2.0), height: clamp(height, 0.04, 1.2) };
+}
+
+function resolveFilamentColor(slot, overrides, headerColours) {
+  return overrides[slot] || headerColours[slot] || NEUTRAL_FILAMENT;
+}
+
+function packLayerBeads(moves, { parser, zTop, layerStep, isVisible }) {
+  const data = new Float32Array(moves.length * BEAD_FLOATS);
+  const prefix = new Uint32Array(moves.length + 1);
+  const diameters = parser.filamentDiameters;
+  let count = 0;
+  for (let i = 0; i < moves.length; i++) {
+    const move = moves[i];
+    prefix[i] = count;
+    if (!move.extrude || !isVisible(move)) continue;
+    if (Math.hypot(move.x2 - move.x1, move.y2 - move.y1) < MIN_BEAD_LENGTH) continue;
+    const state = parser.strandStateAt(move.lineIndex);
+    const diameter = diameters[state.tool] ?? diameters[0] ?? DEFAULT_DIAMETER;
+    const { width, height } = beadSize(move, state, layerStep, diameter);
+    data.set([move.x1, move.y1, move.x2, move.y2, zTop, width, height, state.tool], count * BEAD_FLOATS);
+    count++;
+  }
+  prefix[moves.length] = count;
+  return { data: data.slice(0, count * BEAD_FLOATS), count, prefix };
+}
+
+// A tube of `sides` quads. Each vertex is (t along the segment, cos, sin of the angle).
+function buildStrandShape(sides) {
+  const out = [];
+  const corner = (t, k) => {
+    const a = 2 * Math.PI * k / sides;
+    out.push(t, Math.cos(a), Math.sin(a));
+  };
+  for (let k = 0; k < sides; k++) {
+    corner(0, k); corner(1, k); corner(1, k + 1);
+    corner(0, k); corner(1, k + 1); corner(0, k + 1);
+  }
+  return new Float32Array(out);
+}
+
+// Per-slot filament colour picker shown over the Realistic view.
+
+
+
+// Filament slots the print actually uses; slot 0 covers anything printed before the first change.
+function usedSlots(parser) {
+  const events = parser.strandEvents;
+  const slots = new Set(events.map(e => e.tool));
+  const first = events.length ? events[0].lineIndex : Infinity;
+  const printsBeforeFirst = events.length === 0 ||
+    Object.values(parser.layerMoves).some(moves => moves.some(m => m.extrude && m.lineIndex < first));
+  if (printsBeforeFirst) slots.add(0);
+  return [...slots].sort((a, b) => a - b);
+}
+
+function searchCatalog(query, limit = 20) {
+  const words = query.toLowerCase().split(/\s+/).filter(Boolean);
+  if (words.length === 0) return [];
+  return FILAMENT_CATALOG
+    .filter(([material, name]) => {
+      const text = `${material} ${name}`.toLowerCase();
+      return words.every(w => text.includes(w));
+    })
+    .slice(0, limit);
+}
+
+const FilamentPicker = {
+  _panel: null,
+  _signature: '',
+  _slotCache: new WeakMap(), // strandEvents array -> slots
+
+  hide() {
+    if (this._panel) this._panel.style.display = 'none';
+  },
+
+  // Cheap to call every frame: the DOM is only rebuilt when slots or colours change.
+  render(container, parser, overrides, onChange) {
+    let slots = this._slotCache.get(parser.strandEvents);
+    if (!slots) {
+      slots = usedSlots(parser);
+      this._slotCache.set(parser.strandEvents, slots);
+    }
+    if (!this._panel) {
+      this._panel = document.createElement('div');
+      this._panel.className = 'filament-picker';
+      container.appendChild(this._panel);
+    }
+    this._panel.style.display = '';
+    const colours = slots.map(s => resolveFilamentColor(s, overrides, parser.filamentColours));
+    const signature = slots.join() + '|' + colours.join();
+    // The handlers hold `overrides`, which is a new object for every loaded file
+    if (signature === this._signature && overrides === this._overrides) return;
+    this._signature = signature;
+    this._overrides = overrides;
+
+    const title = this._element('div', 'filament-title', 'Filament colors');
+    this._panel.replaceChildren(title, ...slots.map((slot, i) => this._row(slot, colours[i], overrides, onChange)));
+  },
+
+  _element(tag, className, text) {
+    const el = document.createElement(tag);
+    el.className = className;
+    if (text) el.textContent = text;
+    return el;
+  },
+
+  _row(slot, colour, overrides, onChange) {
+    const row = this._element('div', 'filament-row');
+    const head = this._element('div', 'filament-head');
+
+    const input = this._element('input', 'filament-swatch');
+    input.type = 'color';
+    input.value = colour.toLowerCase();
+    input.title = 'Pick any color';
+    input.onchange = () => { overrides[slot] = input.value; onChange(); };
+
+    const search = this._element('input', 'filament-search');
+    search.type = 'text';
+    search.placeholder = 'Search Bambu colors';
+    const results = this._element('div', 'filament-results');
+    search.oninput = () => {
+      results.replaceChildren(...searchCatalog(search.value).map(([material, name, hex]) => {
+        const item = this._element('button', 'filament-result');
+        const dot = this._element('span', 'filament-dot');
+        dot.style.background = hex;
+        item.append(dot, `${material} ${name}`);
+        item.onclick = () => { overrides[slot] = hex; onChange(); };
+        return item;
+      }));
+    };
+
+    head.append(input, this._element('span', 'filament-slot', `Filament ${slot + 1}`), search);
+    row.append(head, results);
+
+    if (overrides[slot]) {
+      const reset = this._element('button', 'filament-reset', 'Reset to file color');
+      reset.onclick = () => { delete overrides[slot]; onChange(); };
+      row.append(reset);
+    }
+    return row;
+  },
+};
+
+// Draws the print as lit strands: one shared tube shape, instanced once per extrusion move.
+
+
+class RealisticRenderer {
+  static VS = `#version 300 es
+    uniform mat4 u_mvp;
+    uniform vec3 u_colors[32];
+    in vec3 a_corner;   // t along the segment, cos, sin
+    in vec4 a_segment;  // x1, y1, x2, y2
+    in vec4 a_size;     // zTop, width, height, filament slot
+    out vec3 v_color;
+    out vec3 v_normal;
+    out vec3 v_worldPos;
+    void main() {
+      vec2 dir = normalize(a_segment.zw - a_segment.xy);
+      vec3 side = vec3(-dir.y, dir.x, 0.0);
+      float width = a_size.y, height = a_size.z;
+      vec3 pos = vec3(mix(a_segment.xy, a_segment.zw, a_corner.x), a_size.x - height * 0.5);
+      // Ends overlap by a quarter width to hide notches at corners
+      pos.xy += dir * (a_corner.x * 2.0 - 1.0) * width * 0.25;
+      pos += side * a_corner.y * width * 0.5;
+      pos.z += a_corner.z * height * 0.5;
+      v_normal = normalize(side * a_corner.y / width + vec3(0.0, 0.0, a_corner.z / height));
+      v_color = u_colors[int(a_size.w)];
+      v_worldPos = pos;
+      gl_Position = u_mvp * vec4(pos, 1.0);
+    }
+  `;
+
+  static FS = `#version 300 es
+    precision mediump float;
+    uniform vec4 u_clipPlane;
+    uniform vec3 u_lightDir;
+    in vec3 v_color;
+    in vec3 v_normal;
+    in vec3 v_worldPos;
+    out vec4 fragColor;
+    void main() {
+      if (dot(u_clipPlane.xyz, u_clipPlane.xyz) > 0.0 &&
+          dot(u_clipPlane.xyz, v_worldPos) + u_clipPlane.w > 0.0) discard;
+      float light = 0.35 + 0.65 * max(dot(normalize(v_normal), u_lightDir), 0.0);
+      // A floor on the albedo keeps the shape of black filament visible
+      fragColor = vec4(max(v_color, vec3(0.06)) * light, 1.0);
+    }
+  `;
+
+  // `lightAbove`: bead count past which a moving view draws half strands to stay responsive
+  constructor(gl, { maxBeads = 3_000_000, lightAbove = 300_000 } = {}) {
+    this.gl = gl;
+    this.maxBeads = maxBeads;
+    this.lightAbove = lightAbove;
+    this.layers = new Map(); // layer number -> { vbo, vaoFull, vaoLight, count, prefix }
+    this._extrusions = new Map(); // layer number -> extrusion move count
+    this._initProgram();
+    // The light shape is the top two faces of a diamond: a quarter of the full strand's triangles
+    this.shapes = { full: this._createShape(8), light: this._createShape(4, 2) };
+  }
+
+  _initProgram() {
+    const gl = this.gl;
+    const compile = (source, type) => {
+      const shader = gl.createShader(type);
+      gl.shaderSource(shader, source);
+      gl.compileShader(shader);
+      if (!gl.getShaderParameter(shader, gl.COMPILE_STATUS)) {
+        throw new Error('Realistic view shader: ' + gl.getShaderInfoLog(shader));
+      }
+      return shader;
+    };
+    const prog = gl.createProgram();
+    gl.attachShader(prog, compile(RealisticRenderer.VS, gl.VERTEX_SHADER));
+    gl.attachShader(prog, compile(RealisticRenderer.FS, gl.FRAGMENT_SHADER));
+    gl.linkProgram(prog);
+    if (!gl.getProgramParameter(prog, gl.LINK_STATUS)) {
+      throw new Error('Realistic view program: ' + gl.getProgramInfoLog(prog));
+    }
+    this.prog = prog;
+    this.uniforms = Object.fromEntries(['u_mvp', 'u_colors', 'u_lightDir', 'u_clipPlane']
+      .map(n => [n, gl.getUniformLocation(prog, n)]));
+    this.attribs = Object.fromEntries(['a_corner', 'a_segment', 'a_size']
+      .map(n => [n, gl.getAttribLocation(prog, n)]));
+  }
+
+  _createShape(sides, faces = sides) {
+    const gl = this.gl;
+    const vbo = gl.createBuffer();
+    gl.bindBuffer(gl.ARRAY_BUFFER, vbo);
+    gl.bufferData(gl.ARRAY_BUFFER, buildStrandShape(sides), gl.STATIC_DRAW);
+    return { vbo, vertices: faces * 6 };
+  }
+
+  _createVao(shape, instanceVbo) {
+    const gl = this.gl;
+    const { a_corner, a_segment, a_size } = this.attribs;
+    const vao = gl.createVertexArray();
+    gl.bindVertexArray(vao);
+    gl.bindBuffer(gl.ARRAY_BUFFER, shape.vbo);
+    gl.enableVertexAttribArray(a_corner);
+    gl.vertexAttribPointer(a_corner, 3, gl.FLOAT, false, 0, 0);
+    gl.bindBuffer(gl.ARRAY_BUFFER, instanceVbo);
+    [a_segment, a_size].forEach((location, i) => {
+      gl.enableVertexAttribArray(location);
+      gl.vertexAttribPointer(location, 4, gl.FLOAT, false, BEAD_FLOATS * 4, i * 16);
+      gl.vertexAttribDivisor(location, 1);
+    });
+    gl.bindVertexArray(null);
+    return vao;
+  }
+
+  _extrusionCount(parser, number) {
+    let count = this._extrusions.get(number);
+    if (count === undefined) {
+      count = 0;
+      for (const move of parser.layerMoves[number] || []) if (move.extrude) count++;
+      this._extrusions.set(number, count);
+    }
+    return count;
+  }
+
+  // Builds missing layers up to `topLayer` until the time budget is spent (at least one).
+  build(parser, topLayer, isVisible, budgetMs = 30) {
+    const wanted = [];
+    let beads = 0;
+    parser.layers.forEach((layer, index) => {
+      if (layer.number > topLayer) return;
+      wanted.push(index);
+      beads += this._extrusionCount(parser, layer.number);
+    });
+    const total = wanted.length;
+    if (beads > this.maxBeads) return { done: false, built: 0, total, tooLarge: true };
+
+    const start = performance.now();
+    let built = 0, added = 0;
+    for (const index of wanted) {
+      const layer = parser.layers[index];
+      if (!this.layers.has(layer.number)) {
+        if (added > 0 && performance.now() - start >= budgetMs) continue;
+        this._buildLayer(parser, index, isVisible);
+        added++;
+      }
+      built++;
+    }
+    return { done: built === total, built, total, tooLarge: false };
+  }
+
+  _buildLayer(parser, index, isVisible) {
+    const gl = this.gl;
+    const layer = parser.layers[index];
+    const { data, count, prefix } = packLayerBeads(parser.layerMoves[layer.number] || [], {
+      parser, isVisible, zTop: layer.zHeight || 0, layerStep: layerStepFor(parser.layers, index),
+    });
+    const entry = { vbo: null, vaoFull: null, vaoLight: null, count, prefix };
+    if (count > 0) {
+      entry.vbo = gl.createBuffer();
+      gl.bindBuffer(gl.ARRAY_BUFFER, entry.vbo);
+      gl.bufferData(gl.ARRAY_BUFFER, data, gl.STATIC_DRAW);
+      entry.vaoFull = this._createVao(this.shapes.full, entry.vbo);
+      entry.vaoLight = this._createVao(this.shapes.light, entry.vbo);
+    }
+    this.layers.set(layer.number, entry);
+  }
+
+  draw({ mvp, colors, lightDir, clipPlane, topLayer, currentLayer, moveLimit, light }) {
+    const gl = this.gl;
+    const { u_mvp, u_colors, u_lightDir, u_clipPlane } = this.uniforms;
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(u_mvp, false, mvp);
+    gl.uniform3fv(u_colors, colors);
+    gl.uniform3fv(u_lightDir, lightDir);
+    gl.uniform4fv(u_clipPlane, clipPlane || [0, 0, 0, 0]);
+    let beads = 0;
+    for (const [number, entry] of this.layers) if (number <= topLayer) beads += entry.count;
+    const simplify = light && beads > this.lightAbove;
+    const shape = simplify ? this.shapes.light : this.shapes.full;
+    for (const [number, entry] of this.layers) {
+      if (number > topLayer) continue;
+      let count = entry.count;
+      if (number === currentLayer && moveLimit !== null) {
+        count = entry.prefix[Math.max(0, Math.min(moveLimit + 1, entry.prefix.length - 1))];
+      }
+      if (count === 0) continue;
+      gl.bindVertexArray(simplify ? entry.vaoLight : entry.vaoFull);
+      gl.drawArraysInstanced(gl.TRIANGLES, 0, shape.vertices, count);
+    }
+    gl.bindVertexArray(null);
+  }
+
+  clear() {
+    const gl = this.gl;
+    for (const entry of this.layers.values()) {
+      if (!entry.vbo) continue;
+      gl.deleteVertexArray(entry.vaoFull);
+      gl.deleteVertexArray(entry.vaoLight);
+      gl.deleteBuffer(entry.vbo);
+    }
+    this.layers.clear();
+    this._extrusions.clear();
+  }
+}
+
 // ===== GCODE VIEWER (old Canvas 2D removed — now using GcodeViewer3D) =====
+
+
+
 
 class GcodeViewer3D {
   constructor(canvasId, opts = {}) {
@@ -12343,6 +13137,104 @@ class GcodeViewer3D {
     return result;
   }
 
+  // Realistic replaces the flat toolpaths only in the plain motion-type 3D view
+  isRealisticActive() {
+    return !this.review && !this._warpViewActive &&
+      typeof realisticMode !== 'undefined' && realisticMode &&
+      colorMode === 'motion-type' &&
+      !(typeof LayerComparison !== 'undefined' && LayerComparison.active);
+  }
+
+  // Coalesces bursts of input events into one frame
+  requestRender() {
+    if (this._renderQueued) return;
+    this._renderQueued = true;
+    requestAnimationFrame(() => {
+      this._renderQueued = false;
+      this.render(this.currentLayer);
+    });
+  }
+
+  // Returns false when the flat view has to be drawn instead
+  _drawRealistic(mvp, layerNum) {
+    if (this._realisticFailed) return false;
+    const p = this._p();
+    if (p.parsing) { // half-parsed data: anything built now would be stale or partial
+      this._realistic?.clear();
+      return false;
+    }
+    try {
+      this._realistic ||= new RealisticRenderer(this.gl);
+    } catch (err) {
+      console.error(err);
+      this._realisticFailed = true;
+      showToast('Realistic view is not available on this graphics card', 'warning');
+      return false;
+    }
+
+    const isVisible = move => {
+      const upper = move.type.toUpperCase();
+      return motionTypeVisibility[MOTION_TYPE_ALIASES[upper] || upper] !== false;
+    };
+    const progress = this._realistic.build(p, this.maxVisibleLayer, isVisible);
+    this._setRealisticStatus(progress.done || progress.tooLarge ? ''
+      : `Building realistic view\u2026 ${Math.floor(progress.built / progress.total * 100)}%`);
+    if (progress.tooLarge) {
+      if (!this._tooLargeShown) showToast('This print is too large for Realistic view', 'warning');
+      this._tooLargeShown = true;
+      return false;
+    }
+
+    const colors = new Float32Array(96);
+    for (let slot = 0; slot < 32; slot++) {
+      const hex = resolveFilamentColor(slot, filamentOverrides, p.filamentColours);
+      colors.set(this._hexToRgb(hex).slice(0, 3), slot * 3);
+    }
+    // Key light stays a little to one side of the camera
+    const azimuth = this.cam.rotZ + 0.6;
+    const elevation = 0.8;
+    this._realistic.draw({
+      mvp, colors,
+      lightDir: [Math.cos(elevation) * Math.sin(azimuth), Math.cos(elevation) * Math.cos(azimuth), Math.sin(elevation)],
+      clipPlane: this.clipPlane,
+      topLayer: this.maxVisibleLayer,
+      currentLayer: layerNum,
+      moveLimit: this.simulating ? this.simMoveIndex : null,
+      light: this._dragging || !!this._wheelTimer ||
+        (typeof simulationPlaying !== 'undefined' && simulationPlaying),
+    });
+
+    // Overlays drawn after this expect the flat shader to be bound
+    const gl = this.gl;
+    gl.useProgram(this.prog);
+    gl.uniformMatrix4fv(this.u_mvp, false, mvp);
+    gl.uniform4fv(this.u_clipPlane, this.clipPlane || [0, 0, 0, 0]);
+    gl.uniform1f(this.u_alphaOverride, -1.0);
+
+    const activeMove = this.simulating ? p.layerMoves[layerNum]?.[this.simMoveIndex] : null;
+    if (activeMove) {
+      const color = this._hexToRgb(typeof highlightColor !== 'undefined' ? highlightColor : '#ff3333');
+      this._drawMoveHighlight(mvp, activeMove, color, 1.0, 0.25, 1.0);
+      gl.useProgram(this.prog);
+      gl.uniformMatrix4fv(this.u_mvp, false, mvp);
+    }
+
+    if (!progress.done && currentView === 'visual') this.requestRender();
+    return true;
+  }
+
+  _setRealisticStatus(text) {
+    let el = this._statusEl;
+    if (!el) {
+      if (!text) return;
+      el = this._statusEl = document.createElement('div');
+      el.className = 'realistic-status';
+      this.canvas.parentElement.appendChild(el);
+    }
+    el.textContent = text;
+    el.style.display = text ? '' : 'none';
+  }
+
   _drawCompareLayer(mvp) {
     if (typeof LayerComparison === 'undefined' || !LayerComparison.active) return;
 
@@ -12433,6 +13325,9 @@ class GcodeViewer3D {
     this.layerBuffers.clear();
     this.moveOffsets.clear();
     this._clearWarpMesh();
+    this._realistic?.clear();
+    this._tooLargeShown = false;
+    this._setRealisticStatus('');
   }
 
   _clearWarpMesh() {
@@ -12779,6 +13674,8 @@ class GcodeViewer3D {
 
     // Warp mesh view: draw surface mesh instead of toolpath lines
     if (this._warpViewActive) {
+      this._setRealisticStatus('');
+      if (!this.review) FilamentPicker.hide();
       const mesh = this._buildWarpMesh(layerNum, this._warpDeformScale);
       if (mesh) {
         gl.useProgram(this.prog);
@@ -12792,12 +13689,19 @@ class GcodeViewer3D {
       return;
     }
 
+    const realistic = this.isRealisticActive() && this._drawRealistic(mvp, layerNum);
+    if (!realistic) this._setRealisticStatus('');
+    if (!this.review) {
+      if (realistic) FilamentPicker.render(this.canvas.parentElement, this._p(), filamentOverrides, () => this.render(this.currentLayer));
+      else FilamentPicker.hide();
+    }
+
     // Draw layers 0..maxVisibleLayer
     gl.useProgram(this.prog);
     gl.uniformMatrix4fv(this.u_mvp, false, mvp);
     gl.uniform4fv(this.u_clipPlane, this.clipPlane || [0, 0, 0, 0]);
 
-    for (let ln = 0; ln <= this.maxVisibleLayer; ln++) {
+    for (let ln = 0; !realistic && ln <= this.maxVisibleLayer; ln++) {
       const buf = this._buildLayerGeometry(ln);
       if (!buf) continue;
 
@@ -13526,7 +14430,7 @@ class GcodeViewer3D {
       }
 
       this._lastMouse = { x: e.clientX, y: e.clientY };
-      this.render(this.currentLayer);
+      this.requestRender();
       this._cameraChanged();
     });
 
@@ -13701,7 +14605,11 @@ class GcodeViewer3D {
       if (typeof StatsOverlay !== 'undefined') StatsOverlay.clearHoverInfo();
     });
 
-    window.addEventListener('mouseup', () => { this._dragging = false; });
+    window.addEventListener('mouseup', () => {
+      const wasDragging = this._dragging;
+      this._dragging = false;
+      if (wasDragging && this.isRealisticActive()) this.requestRender(); // back to full detail
+    });
 
     // Scroll to zoom
     c.addEventListener('wheel', e => {
@@ -13709,7 +14617,9 @@ class GcodeViewer3D {
       const factor = e.deltaY < 0 ? 1.1 : 1 / 1.1;
       this.cam.zoom *= factor;
       this.cam.zoom = Math.max(0.1, Math.min(50, this.cam.zoom));
-      this.render(this.currentLayer);
+      clearTimeout(this._wheelTimer);
+      this._wheelTimer = setTimeout(() => { this._wheelTimer = null; this.requestRender(); }, 150);
+      this.requestRender();
       this._cameraChanged();
     }, { passive: false });
 
@@ -13743,7 +14653,7 @@ class GcodeViewer3D {
         this.cam.rotZ -= dx * 0.005;
         this.cam.rotX = Math.max(0.01, Math.min(Math.PI / 2 - 0.01, this.cam.rotX + dy * 0.005));
         this._lastMouse = { x: e.touches[0].clientX, y: e.touches[0].clientY };
-        this.render(this.currentLayer);
+        this.requestRender();
         this._cameraChanged();
       } else if (e.touches.length === 2) {
         // Pinch zoom
@@ -13769,7 +14679,8 @@ class GcodeViewer3D {
         }
         lastTouchDist = dist;
         lastTouchMid = mid;
-        this.render(this.currentLayer);
+        this._dragging = true; // lighter strands while pinching
+        this.requestRender();
         this._cameraChanged();
       }
     }, { passive: false });
@@ -13778,6 +14689,7 @@ class GcodeViewer3D {
       this._dragging = false;
       lastTouchDist = 0;
       lastTouchMid = null;
+      if (this.isRealisticActive()) this.requestRender();
     });
 
 
@@ -15814,6 +16726,7 @@ async function loadFileFromReader(e, file, isBgcode) {
   }
 
   holeDetector.clearCache();
+  filamentOverrides = {};
   viewer.clearBuffers();
   updateVortekUI();
   insertManager.clear();
@@ -18002,7 +18915,7 @@ function setView(view) {
   }
 
   // Hide toolbar tools when in reference view
-  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow'];
+  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow', 'realisticControls'];
   toolbarTools.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = isRef ? 'none' : '';
@@ -18630,8 +19543,17 @@ function simSkipPrev() {
   if (wasPlaying) startSimulation();
 }
 
+function toggleRealistic(on) {
+  realisticMode = on;
+  localStorage.setItem('gcode_realistic', on ? '1' : '0');
+  viewer.clearBuffers();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function stopSimulation() {
+  const wasPlaying = simulationPlaying;
   simulationPlaying = false;
+  if (wasPlaying && viewer.isRealisticActive()) viewer.requestRender(); // full detail at rest
   if (simulationRafId) {
     cancelAnimationFrame(simulationRafId);
     simulationRafId = null;
@@ -19060,6 +19982,9 @@ let motionLegendShowAll = false;
 
 // Heatmap color mode: 'motion-type' | 'speed' | 'acceleration' | 'flow'
 let colorMode = 'motion-type';
+// Realistic view: lit strands in filament colour. Overrides are per filament slot, per file.
+let realisticMode = localStorage.getItem('gcode_realistic') === '1';
+let filamentOverrides = {};
 // Heatmap color scale: 'print' (default) normalizes colors across the whole
 // file so the same color means the same value on every layer; 'layer'
 // normalizes within just the currently viewed layer.
@@ -19336,6 +20261,7 @@ let dragModId = null;
 let currentView = 'code';
 
 const viewer = new GcodeViewer3D('viewerCanvas');
+document.getElementById('realisticToggle').checked = realisticMode;
 ToolheadHUD.init(document.getElementById('toolheadHud'));
 
 // Update computed info when insert height changes

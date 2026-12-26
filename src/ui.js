@@ -1135,6 +1135,7 @@ async function loadFileFromReader(e, file, isBgcode) {
   }
 
   holeDetector.clearCache();
+  filamentOverrides = {};
   viewer.clearBuffers();
   updateVortekUI();
   insertManager.clear();
@@ -3323,7 +3324,7 @@ function setView(view) {
   }
 
   // Hide toolbar tools when in reference view
-  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow'];
+  const toolbarTools = ['holeDetectToggle', 'measureToggle', 'pauseSelectToggle', 'editModeToggle', 'crossSectionToggle', 'colorPickerRow', 'realisticControls'];
   toolbarTools.forEach(id => {
     const el = document.getElementById(id);
     if (el) el.style.display = isRef ? 'none' : '';
@@ -3951,8 +3952,17 @@ function simSkipPrev() {
   if (wasPlaying) startSimulation();
 }
 
+function toggleRealistic(on) {
+  realisticMode = on;
+  localStorage.setItem('gcode_realistic', on ? '1' : '0');
+  viewer.clearBuffers();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function stopSimulation() {
+  const wasPlaying = simulationPlaying;
   simulationPlaying = false;
+  if (wasPlaying && viewer.isRealisticActive()) viewer.requestRender(); // full detail at rest
   if (simulationRafId) {
     cancelAnimationFrame(simulationRafId);
     simulationRafId = null;

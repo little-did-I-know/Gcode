@@ -128,6 +128,9 @@ let motionLegendShowAll = false;
 
 // Heatmap color mode: 'motion-type' | 'speed' | 'acceleration' | 'flow'
 let colorMode = 'motion-type';
+// Realistic view: lit strands in filament colour. Overrides are per filament slot, per file.
+let realisticMode = localStorage.getItem('gcode_realistic') === '1';
+let filamentOverrides = {};
 // Heatmap color scale: 'print' (default) normalizes colors across the whole
 // file so the same color means the same value on every layer; 'layer'
 // normalizes within just the currently viewed layer.
@@ -404,6 +407,7 @@ let dragModId = null;
 let currentView = 'code';
 
 const viewer = new GcodeViewer3D('viewerCanvas');
+document.getElementById('realisticToggle').checked = realisticMode;
 ToolheadHUD.init(document.getElementById('toolheadHud'));
 
 // Update computed info when insert height changes

@@ -15,6 +15,8 @@ A browser-based G-code editor and print analyzer for 3D printing. Inspect layers
 | ![Simulation](screenshots/16-playback.gif) **Print Simulation** — Move-by-move playback with speed control and automatic pause detection | ![Edit Mode](screenshots/21-edit-mode.gif) **Edit Mode** — Select, edit, or delete individual G-code moves directly in 3D with live preview |
 | ![Modifications](screenshots/05-visual-with-mod.png) **Layer Modifications** — Pauses, filament changes, Z-offsets, eject sequences, recovery, and custom G-code | ![Reference](screenshots/12-reference-tab.png) **G-code Reference** — 40+ commands with firmware-specific notes and click-to-insert |
 
+**Realistic view:** see the print as solid, lit strands in your filament colors, with a picker for Bambu filament colors (color data from [BambuStudio](https://github.com/bambulab/BambuStudio)).
+
 ## Getting Started
 
 1. Open the **[live version](https://little-did-i-know.github.io/Gcode/gcode-modifier.html)** or open `gcode-modifier.html` locally (WebGL2 required)

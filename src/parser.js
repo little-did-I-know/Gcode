@@ -69,6 +69,54 @@ export class GcodeParser {
     this.skippedLines = 0;
     this.vortek = { detected: false, changeCount: 0, filaments: [] };
     this.toolChanges = [];
+    this._resetStrandState();
+  }
+
+  _resetStrandState() {
+    this.strandEvents = [];
+    this.filamentColours = [];
+    this.filamentDiameters = [];
+  }
+
+  // Records what the Realistic view needs: filament slot and bead size as change events,
+  // plus the header colours and diameters (slicers write these at either end of the file).
+  _scanStrandLine(line, i) {
+    let key, value, m;
+    if (line.charCodeAt(0) === 84) { // 'T'
+      m = line.match(/^T(\d+)(?=\s|;|$)/);
+      if (!m || Number(m[1]) >= 32) return; // T255 / T1000 are not filaments
+      key = 'tool';
+      value = Number(m[1]);
+    } else if ((m = line.match(/^;\s*(?:LINE_WIDTH|WIDTH):\s*([\d.]+)/))) {
+      key = 'width';
+      value = parseFloat(m[1]);
+    } else if ((m = line.match(/^;\s*(?:LAYER_HEIGHT|HEIGHT):\s*([\d.]+)/))) {
+      key = 'height';
+      value = parseFloat(m[1]);
+    } else {
+      if (!this.filamentColours.length && (m = line.match(/^;\s*filament_colour\s*=\s*(.*)$/))) {
+        this.filamentColours = m[1].split(';').map(c => c.trim())
+          .map(c => HEX_COLOR_RE.test(c) ? c.slice(0, 7) : null);
+      } else if (!this.filamentDiameters.length && (m = line.match(/^;\s*filament_diameter\s*[:=]\s*(.*)$/))) {
+        this.filamentDiameters = m[1].split(',').map(Number).filter(d => d > 0);
+      }
+      return;
+    }
+    const last = this.strandEvents[this.strandEvents.length - 1] || { tool: 0, width: null, height: null };
+    if (last[key] !== value) this.strandEvents.push({ ...last, [key]: value, lineIndex: i });
+  }
+
+  // Filament slot and bead size in effect at `lineIndex`.
+  strandStateAt(lineIndex) {
+    const events = this.strandEvents;
+    let lo = 0, hi = events.length;
+    while (lo < hi) {
+      const mid = (lo + hi) >> 1;
+      if (events[mid].lineIndex <= lineIndex) lo = mid + 1; else hi = mid;
+    }
+    if (lo === 0) return { tool: 0, width: null, height: null };
+    const { tool, width, height } = events[lo - 1];
+    return { tool, width, height };
   }
 
   // Collects Bambu H2C / Vortek signals into the per-parse state `vs` and records tool changes
@@ -130,6 +178,7 @@ export class GcodeParser {
   }
 
   async parseAsync(text, fileName, onProgress) {
+    this.parsing = true; // state below is incomplete until this is false again
     this.fileName = fileName;
     this.lines = text.split(/\r?\n/);
     this.slicerType = this._detectSlicer(this.lines);
@@ -141,6 +190,7 @@ export class GcodeParser {
     this.skippedLines = 0;
     this.vortek = { detected: false, changeCount: 0, filaments: [] };
     this.toolChanges = [];
+    this._resetStrandState();
     const vs ={ h2cHeader: false, m620N: false, m632: false, colours: null, types: null, nozzleMap: null };
 
     let currentLayer = null;
@@ -367,6 +417,8 @@ export class GcodeParser {
         this._scanVortekLine(line, i, vs, currentLayer, curX, curY, curZ);
       }
 
+      if (firstChar === 59 || firstChar === 84) this._scanStrandLine(line, i);
+
       // Track extrusion mode
       if (/^M83(\s|;|$)/.test(line)) relativeE = true;
       if (/^M82(\s|;|$)/.test(line)) relativeE = false;
@@ -524,6 +576,7 @@ export class GcodeParser {
     // Sanitize bounds
     if (!isFinite(this.bounds.minX)) this.bounds = { minX: 0, maxX: 256, minY: 0, maxY: 256 };
 
+    this.parsing = false;
     return this.layers;
   }
 
