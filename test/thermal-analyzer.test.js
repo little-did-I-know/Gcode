@@ -241,20 +241,15 @@ describe('ThermalAnalyzer - Findings', () => {
     assert.ok(coolingFindings.length > 0, 'Should detect insufficient cooling time');
   });
 
-  it('repeated small features in same area produce heat findings', () => {
+  it('leaves heat build-up and airflow to the simulation, on a print with ample layer time', () => {
     const ta = new ThermalAnalyzer();
-    // Many layers of small extrusion in tight area — should build up heat
     const layerMoves = {};
     for (let l = 0; l < 20; l++) {
-      layerMoves[l] = makeMoves([
-        { x1: 10, y1: 10, x2: 12, y2: 10, type: 'WALL-OUTER', feedRate: 6000, lineIndex: l * 10 },
-      ]);
+      layerMoves[l] = makeMoves(Array.from({ length: 20 }, (_, i) =>
+        ({ x1: 0, y1: i * 3, x2: 50, y2: i * 3, type: 'WALL-OUTER', feedRate: 1500, lineIndex: l * 100 + i })));
     }
-    ta.analyze(layerMoves, makeProfile({ thermal: { depth: 50 } }));
-    const findings = ta.getFindings();
-    const heatFindings = findings.filter(f => f.category === 'heat-accumulation');
-    // May or may not trigger depending on exact physics, but should not throw
-    assert.ok(Array.isArray(findings));
+    ta.analyze(layerMoves, makeProfile());
+    assert.deepStrictEqual(ta.getFindings().map(f => f.category), []);
   });
 
   it('finding structure matches expected schema', () => {

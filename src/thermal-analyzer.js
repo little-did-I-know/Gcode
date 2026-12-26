@@ -716,72 +716,8 @@ export class ThermalAnalyzer {
       }
     }
 
-    // Heat accumulation findings
-    for (const layerNum of layerNums) {
-      const moves = layerMoves[layerNum];
-      if (!moves) continue;
-      let worstHeat = 0;
-      let worstMove = null;
-      let worstMoveIdx = 0;
-
-      for (let mi = 0; mi < moves.length; mi++) {
-        const data = this._overlayData.get(`${layerNum}:${mi}`);
-        if (!data) continue;
-        if (data.heatAccum > worstHeat) {
-          worstHeat = data.heatAccum;
-          worstMove = moves[mi];
-          worstMoveIdx = mi;
-        }
-      }
-
-      if (worstHeat > 0.8 && worstMove) {
-        this._addFinding('critical', 'heat-accumulation', layerNum, worstMoveIdx, worstMove,
-          'Small feature exceeds heat deflection temperature',
-          `Layer ${layerNum}: heat accumulation score ${worstHeat.toFixed(2)} — risk of deformation.`,
-          'Increase cooling, reduce speed for small features, or print multiple objects.',
-          { heatScore: worstHeat });
-      } else if (worstHeat > 0.5 && worstMove) {
-        this._addFinding('warning', 'heat-accumulation', layerNum, worstMoveIdx, worstMove,
-          'Heat buildup detected',
-          `Layer ${layerNum}: heat accumulation score ${worstHeat.toFixed(2)}.`,
-          'Consider enabling minimum layer time or printing a sacrificial tower.',
-          { heatScore: worstHeat });
-      }
-    }
-
-    // Cooling effectiveness findings
-    for (const layerNum of layerNums) {
-      const moves = layerMoves[layerNum];
-      if (!moves) continue;
-      let consecutivePoor = 0;
-      let longestRun = 0;
-      let runStart = null;
-
-      for (let mi = 0; mi < moves.length; mi++) {
-        const data = this._overlayData.get(`${layerNum}:${mi}`);
-        if (!data) continue;
-        if (data.coolingEff > 0.7 && moves[mi].extrude) {
-          if (consecutivePoor === 0) runStart = moves[mi];
-          consecutivePoor++;
-          longestRun = Math.max(longestRun, consecutivePoor);
-        } else {
-          consecutivePoor = 0;
-        }
-      }
-
-      if (longestRun > 10 && (material.coolingSensitivity || 0) > 0.6 && runStart) {
-        this._addFinding('warning', 'cooling-effectiveness', layerNum, 0, runStart,
-          'Limited cooling airflow',
-          `Layer ${layerNum}: ${longestRun} consecutive moves with poor cooling effectiveness.`,
-          'Increase fan speed or reorient part for better airflow.',
-          { consecutivePoorMoves: longestRun });
-      }
-    }
-
     // Merge consecutive findings for each category
     this._mergeConsecutiveFindings('cooling-time');
-    this._mergeConsecutiveFindings('heat-accumulation');
-    this._mergeConsecutiveFindings('cooling-effectiveness');
   }
 
   _addFinding(severity, category, layerNum, moveIndex, move, title, description, suggestion, metadata) {
