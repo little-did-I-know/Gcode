@@ -6131,7 +6131,6 @@ const MATERIAL_PROFILES = {
 };
 
 const DEFAULT_THRESHOLDS = {
-  'layer-bond-overlap':      { critical: 0.10, warning: 0.25 },
   'layer-bond-cooling':      { critical: 1.0,  warning: 2.0 },
   'wall-seam-alignment':     { warning: 3.0 },
   'wall-gap-size':           { critical: 1.5,  warning: 0.8 },
@@ -7402,69 +7401,6 @@ class StructuralAnalyzer {
     this._thresholds = { ...DEFAULT_THRESHOLDS };
   }
 
-  // --- Spatial Grid ---
-
-  _buildSpatialGrid(moves, cellSize) {
-    const grid = new Map();
-    for (let i = 0; i < moves.length; i++) {
-      const move = moves[i];
-      if (!move.extrude) continue;
-      const cells = this._rasterizeLineInt(move.x1, move.y1, move.x2, move.y2);
-      for (const key of cells) {
-        if (!grid.has(key)) grid.set(key, []);
-        grid.get(key).push(i);
-      }
-    }
-    return grid;
-  }
-
-  _rasterizeLineInt(x1, y1, x2, y2) {
-    const { minX, minY, cellSize, gridW, gridH } = this._gridParams;
-    const indices = [];
-    const dx = x2 - x1, dy = y2 - y1;
-    const len = Math.hypot(dx, dy);
-    if (len < 0.001) {
-      const idx = this._cellKeyInt(x1, y1);
-      if (idx >= 0) indices.push(idx);
-      return indices;
-    }
-    const steps = Math.max(1, Math.ceil(len / (cellSize * 0.5)));
-    let lastIdx = -1;
-    for (let s = 0; s <= steps; s++) {
-      const t = s / steps;
-      const gx = Math.floor((x1 + dx * t - minX) / cellSize);
-      const gy = Math.floor((y1 + dy * t - minY) / cellSize);
-      if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) continue;
-      const idx = gy * gridW + gx;
-      if (idx !== lastIdx) {
-        indices.push(idx);
-        lastIdx = idx;
-      }
-    }
-    return indices;
-  }
-
-  _cellKeyInt(x, y) {
-    const { minX, minY, cellSize, gridW, gridH } = this._gridParams;
-    const gx = Math.floor((x - minX) / cellSize);
-    const gy = Math.floor((y - minY) / cellSize);
-    if (gx < 0 || gx >= gridW || gy < 0 || gy >= gridH) return -1;
-    return gy * gridW + gx;
-  }
-
-  // --- Layer Overlap ---
-
-  _calcOverlap(move, prevGrid, cellSize) {
-    if (!move.extrude) return 1.0;
-    const cells = this._rasterizeLineInt(move.x1, move.y1, move.x2, move.y2);
-    if (cells.length === 0) return 1.0;
-    let overlapping = 0;
-    for (const key of cells) {
-      if (prevGrid.has(key)) overlapping++;
-    }
-    return overlapping / cells.length;
-  }
-
   // --- Extrusion Consistency ---
 
   _calcExtrusionConsistency(moves) {
@@ -7502,8 +7438,6 @@ class StructuralAnalyzer {
     return total;
   }
 
-  // --- Fan State Tracking ---
-
   // --- Main Analysis ---
 
   analyze(layerMoves, profile) {
@@ -7515,44 +7449,18 @@ class StructuralAnalyzer {
     const thresholds = { ...DEFAULT_THRESHOLDS, ...(profile.thresholds || {}) };
     this._thresholds = thresholds;
 
-    const cellSize = 0.8;
     const layerNums = Object.keys(layerMoves).map(Number).sort((a, b) => a - b);
 
-    // Compute global grid bounds for integer cell keys
-    let sMinX = Infinity, sMinY = Infinity, sMaxX = -Infinity, sMaxY = -Infinity;
-    for (const layerNum of layerNums) {
-      const moves = layerMoves[layerNum];
-      if (!moves) continue;
-      for (const m of moves) {
-        if (!m.extrude) continue;
-        sMinX = Math.min(sMinX, m.x1, m.x2);
-        sMinY = Math.min(sMinY, m.y1, m.y2);
-        sMaxX = Math.max(sMaxX, m.x1, m.x2);
-        sMaxY = Math.max(sMaxY, m.y1, m.y2);
-      }
-    }
-    if (sMinX === Infinity) return; // no extrusions
-    const pad = cellSize * 2;
-    sMinX -= pad; sMinY -= pad; sMaxX += pad; sMaxY += pad;
-    const sGridW = Math.ceil((sMaxX - sMinX) / cellSize) + 1;
-    const sGridH = Math.ceil((sMaxY - sMinY) / cellSize) + 1;
-    this._gridParams = { minX: sMinX, minY: sMinY, cellSize, gridW: sGridW, gridH: sGridH };
-
-    let prevGrid = null;
+    let isFirst = true;
 
     for (const layerNum of layerNums) {
       const moves = layerMoves[layerNum];
       if (!moves || moves.length === 0) continue;
 
-      const grid = this._buildSpatialGrid(moves, cellSize);
       const consistency = this._calcExtrusionConsistency(moves);
       const layerTime = this._estimateLayerTime(moves);
 
       // Track per-layer aggregates for findings
-      let worstOverlap = 1.0;
-      let worstOverlapMove = null;
-      let worstOverlapIdx = 0;
-      let lowOverlapCount = 0;
       let inconsistentCount = 0;
       let worstConsist = 1.0;
       let worstConsistMove = null;
@@ -7561,24 +7469,11 @@ class StructuralAnalyzer {
         if (!moves[i].extrude) {
           continue;
         }
-        if (prevGrid === null) {
+        if (isFirst) {
           continue;
         }
 
-        const overlap = this._calcOverlap(moves[i], prevGrid, cellSize);
         const consist = consistency.get(i) ?? 1.0;
-
-
-        // Track worst overlap for layer-level finding
-        const overlapThresh = thresholds['layer-bond-overlap'] || {};
-        if (overlap < (overlapThresh.warning ?? 0.60)) {
-          lowOverlapCount++;
-          if (overlap < worstOverlap) {
-            worstOverlap = overlap;
-            worstOverlapMove = moves[i];
-            worstOverlapIdx = i;
-          }
-        }
 
         // Track worst consistency for layer-level finding
         const consistThresh = thresholds['extrusion-consistency'] || {};
@@ -7592,27 +7487,16 @@ class StructuralAnalyzer {
       }
 
 
-      // Generate aggregated per-layer findings (not per-move)
-      if (worstOverlapMove) {
-        const overlapThresh = thresholds['layer-bond-overlap'] || {};
-        const severity = worstOverlap < (overlapThresh.critical ?? 0.30) ? 'critical' : 'warning';
-        this._addFinding(severity, 'layer-bond', layerNum, worstOverlapIdx, worstOverlapMove,
-          severity === 'critical' ? 'Very weak layer bond' : 'Reduced layer bond',
-          `Layer ${layerNum}: ${lowOverlapCount} extrusions with low overlap (worst: ${(worstOverlap * 100).toFixed(0)}%).`,
-          'Increase extrusion width or adjust perimeter overlap in slicer settings.',
-          { overlapPercent: worstOverlap, affectedMoves: lowOverlapCount });
-      }
-
       // One cooling finding per layer (inter-layer: total layer time)
       const coolThresh = thresholds['layer-bond-cooling'] || {};
-      if (layerTime < (coolThresh.critical ?? 1.0) && prevGrid !== null) {
+      if (layerTime < (coolThresh.critical ?? 1.0) && !isFirst) {
         const refMove = moves.find(m => m.extrude) || moves[0];
         this._addFinding('critical', 'cooling', layerNum, 0, refMove,
           'Insufficient layer cooling time',
           `Layer ${layerNum} completes in ${layerTime.toFixed(1)}s — risk of deformation before material solidifies.`,
           'Increase minimum layer time or enable "slow down for small layers" in slicer.',
           { layerTime });
-      } else if (layerTime < (coolThresh.warning ?? 3.0) && prevGrid !== null) {
+      } else if (layerTime < (coolThresh.warning ?? 3.0) && !isFirst) {
         const refMove = moves.find(m => m.extrude) || moves[0];
         this._addFinding('warning', 'cooling', layerNum, 0, refMove,
           'Short layer cooling time',
@@ -7629,11 +7513,10 @@ class StructuralAnalyzer {
           { worstConsistency: worstConsist, affectedMoves: inconsistentCount });
       }
 
-      prevGrid = grid;
+      isFirst = false;
     }
 
-    // Merge consecutive layer-bond findings into ranges
-    this._mergeConsecutiveFindings('layer-bond');
+    // Merge consecutive layers into ranges
     this._mergeConsecutiveFindings('cooling');
     this._mergeConsecutiveFindings('extrusion');
 
@@ -7886,8 +7769,6 @@ class StructuralAnalyzer {
     }
   }
 
-  // --- Overhang & Bridge Detection ---
-
   _clusterPoints(points, radius) {
     const visited = new Set();
     const clusters = [];
@@ -7937,45 +7818,18 @@ class StructuralAnalyzer {
     const thresholds = { ...DEFAULT_THRESHOLDS, ...(profile.thresholds || {}) };
     this._thresholds = thresholds;
 
-    const cellSize = 0.8;
     const layerNums = Object.keys(layerMoves).map(Number).sort((a, b) => a - b);
 
-    // Compute global grid bounds for integer cell keys
-    let sMinX = Infinity, sMinY = Infinity, sMaxX = -Infinity, sMaxY = -Infinity;
-    for (const layerNum of layerNums) {
-      const moves = layerMoves[layerNum];
-      if (!moves) continue;
-      for (const m of moves) {
-        if (!m.extrude) continue;
-        sMinX = Math.min(sMinX, m.x1, m.x2);
-        sMinY = Math.min(sMinY, m.y1, m.y2);
-        sMaxX = Math.max(sMaxX, m.x1, m.x2);
-        sMaxY = Math.max(sMaxY, m.y1, m.y2);
-      }
-    }
-    if (sMinX === Infinity) return;
-    const pad = cellSize * 2;
-    sMinX -= pad; sMinY -= pad; sMaxX += pad; sMaxY += pad;
-    const sGridW = Math.ceil((sMaxX - sMinX) / cellSize) + 1;
-    const sGridH = Math.ceil((sMaxY - sMinY) / cellSize) + 1;
-    this._gridParams = { minX: sMinX, minY: sMinY, cellSize, gridW: sGridW, gridH: sGridH };
-
-    // Main bond analysis loop with yields
-    let prevGrid = null;
+    let isFirst = true;
     let layerIdx = 0;
 
     for (const layerNum of layerNums) {
       const moves = layerMoves[layerNum];
       if (!moves || moves.length === 0) { layerIdx++; continue; }
 
-      const grid = this._buildSpatialGrid(moves, cellSize);
       const consistency = this._calcExtrusionConsistency(moves);
       const layerTime = this._estimateLayerTime(moves);
 
-      let worstOverlap = 1.0;
-      let worstOverlapMove = null;
-      let worstOverlapIdx = 0;
-      let lowOverlapCount = 0;
       let inconsistentCount = 0;
       let worstConsist = 1.0;
       let worstConsistMove = null;
@@ -7984,23 +7838,11 @@ class StructuralAnalyzer {
         if (!moves[i].extrude) {
           continue;
         }
-        if (prevGrid === null) {
+        if (isFirst) {
           continue;
         }
 
-        const overlap = this._calcOverlap(moves[i], prevGrid, cellSize);
         const consist = consistency.get(i) ?? 1.0;
-
-
-        const overlapThresh = thresholds['layer-bond-overlap'] || {};
-        if (overlap < (overlapThresh.warning ?? 0.60)) {
-          lowOverlapCount++;
-          if (overlap < worstOverlap) {
-            worstOverlap = overlap;
-            worstOverlapMove = moves[i];
-            worstOverlapIdx = i;
-          }
-        }
 
         const consistThresh = thresholds['extrusion-consistency'] || {};
         if (consist < (1 - (consistThresh.warning ?? 0.15))) {
@@ -8013,25 +7855,15 @@ class StructuralAnalyzer {
       }
 
 
-      if (worstOverlapMove) {
-        const overlapThresh = thresholds['layer-bond-overlap'] || {};
-        const severity = worstOverlap < (overlapThresh.critical ?? 0.30) ? 'critical' : 'warning';
-        this._addFinding(severity, 'layer-bond', layerNum, worstOverlapIdx, worstOverlapMove,
-          severity === 'critical' ? 'Very weak layer bond' : 'Reduced layer bond',
-          `Layer ${layerNum}: ${lowOverlapCount} extrusions with low overlap (worst: ${(worstOverlap * 100).toFixed(0)}%).`,
-          'Increase extrusion width or adjust perimeter overlap in slicer settings.',
-          { overlapPercent: worstOverlap, affectedMoves: lowOverlapCount });
-      }
-
       const coolThresh = thresholds['layer-bond-cooling'] || {};
-      if (layerTime < (coolThresh.critical ?? 1.0) && prevGrid !== null) {
+      if (layerTime < (coolThresh.critical ?? 1.0) && !isFirst) {
         const refMove = moves.find(m => m.extrude) || moves[0];
         this._addFinding('critical', 'cooling', layerNum, 0, refMove,
           'Insufficient layer cooling time',
           `Layer ${layerNum} completes in ${layerTime.toFixed(1)}s — risk of deformation before material solidifies.`,
           'Increase minimum layer time or enable "slow down for small layers" in slicer.',
           { layerTime });
-      } else if (layerTime < (coolThresh.warning ?? 3.0) && prevGrid !== null) {
+      } else if (layerTime < (coolThresh.warning ?? 3.0) && !isFirst) {
         const refMove = moves.find(m => m.extrude) || moves[0];
         this._addFinding('warning', 'cooling', layerNum, 0, refMove,
           'Short layer cooling time',
@@ -8048,7 +7880,7 @@ class StructuralAnalyzer {
           { worstConsistency: worstConsist, affectedMoves: inconsistentCount });
       }
 
-      prevGrid = grid;
+      isFirst = false;
 
       // Yield every 50 layers
       if (layerIdx % 50 === 49) {
@@ -8059,7 +7891,6 @@ class StructuralAnalyzer {
     }
 
     // Merge findings
-    this._mergeConsecutiveFindings('layer-bond');
     this._mergeConsecutiveFindings('cooling');
     this._mergeConsecutiveFindings('extrusion');
 
@@ -8071,8 +7902,6 @@ class StructuralAnalyzer {
 
     if (onProgress) onProgress(0.7);
     await new Promise(r => setTimeout(r, 0));
-
-    // Overhangs (uses cached grids, so fast)
 
     if (onProgress) onProgress(1.0);
   }
@@ -18247,11 +18076,9 @@ function renderThresholds() {
 
   const DEFS = [
     {
-      group: 'Layer Bond',
-      hint: 'How well layers stick together. Lower values = weaker bond.',
+      group: 'Cooling',
+      hint: 'Layers that finish too quickly have no time to set.',
       items: [
-        { key: 'layer-bond-overlap', label: 'Overlap %', hint: 'Fraction of extrusion overlapping layer below (0\u20131)',
-          fields: [{ level: 'warning', prefix: 'Warn below' }, { level: 'critical', prefix: 'Critical below' }] },
         { key: 'layer-bond-cooling', label: 'Layer time (s)', hint: 'Total time to print a layer before next layer arrives',
           fields: [{ level: 'warning', prefix: 'Warn below' }, { level: 'critical', prefix: 'Critical below' }] },
       ],

@@ -71,7 +71,6 @@ describe('Material Profiles', () => {
   });
 
   it('has default thresholds for each finding type', () => {
-    assert.ok(DEFAULT_THRESHOLDS['layer-bond-overlap']);
     assert.ok(DEFAULT_THRESHOLDS['layer-bond-cooling']);
     assert.ok(DEFAULT_THRESHOLDS['wall-seam-alignment']);
     assert.ok(DEFAULT_THRESHOLDS['wall-gap-size']);

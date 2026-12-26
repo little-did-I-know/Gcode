@@ -2169,11 +2169,9 @@ function renderThresholds() {
 
   const DEFS = [
     {
-      group: 'Layer Bond',
-      hint: 'How well layers stick together. Lower values = weaker bond.',
+      group: 'Cooling',
+      hint: 'Layers that finish too quickly have no time to set.',
       items: [
-        { key: 'layer-bond-overlap', label: 'Overlap %', hint: 'Fraction of extrusion overlapping layer below (0\u20131)',
-          fields: [{ level: 'warning', prefix: 'Warn below' }, { level: 'critical', prefix: 'Critical below' }] },
         { key: 'layer-bond-cooling', label: 'Layer time (s)', hint: 'Total time to print a layer before next layer arrives',
           fields: [{ level: 'warning', prefix: 'Warn below' }, { level: 'critical', prefix: 'Critical below' }] },
       ],

@@ -2,39 +2,13 @@ import { describe, it } from 'node:test';
 import assert from 'node:assert';
 import { StructuralAnalyzer } from '../src/structural-analyzer.js';
 
-describe('StructuralAnalyzer — Spatial Grid & Overlap', () => {
-  it('computes high overlap for identical layer paths', () => {
+describe('StructuralAnalyzer — layer bonding is left to the simulation', () => {
+  it('raises nothing for infill crossing the sparse infill below', () => {
+    const line = (x1, y1, x2, y2, lineIndex) => ({ x1, y1, x2, y2, extrude: true, type: 'FILL', feedRate: 600, eLength: 1, lineIndex });
     const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 50, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 10 },
-        { x1: 50, y1: 0, x2: 50, y2: 50, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 11 },
-      ],
-      1: [
-        { x1: 0, y1: 0, x2: 50, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 20 },
-        { x1: 50, y1: 0, x2: 50, y2: 50, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 21 },
-      ],
-    };
-    analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
+    analyzer.analyze({ 0: [line(0, 0, 50, 50, 1)], 1: [line(0, 50, 50, 0, 2)] }, { material: { type: 'PLA' } });
     assert.deepStrictEqual(analyzer.getFindings().filter(f => f.category === 'layer-bond'), []);
   });
-
-  it('computes low overlap for non-overlapping paths', () => {
-    const analyzer = new StructuralAnalyzer();
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 50, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 10 },
-      ],
-      1: [
-        { x1: 100, y1: 100, x2: 150, y2: 100, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 20 },
-      ],
-    };
-    analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
-    const [bond] = analyzer.getFindings().filter(f => f.category === 'layer-bond');
-    assert.strictEqual(bond.severity, 'critical');
-    assert.strictEqual(bond.location.layer, 1);
-  });
-
 });
 
 describe('StructuralAnalyzer — Wall Integrity', () => {
@@ -93,7 +67,7 @@ describe('StructuralAnalyzer — Engine Interface', () => {
   it('clear resets state', () => {
     const analyzer = new StructuralAnalyzer();
     const layerMoves = {
-      0: [{ x1: 0, y1: 0, x2: 50, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 1 }],
+      0: [{ x1: 0, y1: 0, x2: 10, y2: 0, extrude: true, type: 'WALL-OUTER', feedRate: 3000, eLength: 1, lineIndex: 1 }],
     };
     analyzer.analyze(layerMoves, { printer: {}, material: { type: 'PLA' }, thresholds: {} });
     analyzer.analyze({ ...layerMoves, 1: [{ ...layerMoves[0][0], y1: 80, y2: 80 }] }, { material: { type: 'PLA' } });
