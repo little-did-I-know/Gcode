@@ -29,6 +29,7 @@ const FILES = [
   'thermal-analyzer.js',        // NEW - depends on material-profiles
   'retraction-analyzer.js',
   'flow-analyzer.js',
+  'outcome-engine.js',
   'fan-profile.js',
   'diagnostics.js',
   'insights.js',

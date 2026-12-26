@@ -1,0 +1,313 @@
+// "Will It Print": runs the print simulation over a sliced file and reports in real units.
+
+import { getMaterialProfile } from './material-profiles.js';
+import { scanConditions, conditionsAt } from './print-conditions.js';
+import { emptyProfile, resolveInputs, PROFILE_FIELDS } from './print-profile.js';
+import { timeConstant, temperatureAt, ambientAt } from './thermal-model.js';
+import { buildSegmentIndex, nearestBelow, bridgeSpans, strandSupport } from './support-geometry.js';
+import { bondAt, bridgeSag, overhangOf, liftOn, calibrate } from './outcome-physics.js';
+
+const OUTCOME_CELL_MM = 1;
+const OUTCOME_ISLAND_MM = 2;
+const OUTCOME_DEFAULT_WIDTH = 0.42;
+const OUTCOME_DEFAULT_HEIGHT = 0.2;
+const OUTCOME_LAYERS_PER_YIELD = 20;
+const OUTCOME_CHAMBER_AIR = { enclosed: 35, heated: 60 };
+const OUTCOME_SEVERITY = { watch: 'warning', change: 'critical' };
+const OUTCOME_FIXES = {
+  bonding: 'Raise the nozzle temperature or lower part fan for these layers.',
+  bridge: 'Add supports under this span, or slow the bridge and raise fan.',
+  overhang: 'Add supports, reorient the part, or slow overhang walls and raise fan.',
+  lifting: 'Add a brim (or a raft for the worst cases), or use an enclosure.',
+};
+
+export class OutcomeEngine {
+  constructor() {
+    this.name = 'outcome';
+    this.clear();
+  }
+
+  getSupportedOverlays() {
+    return [
+      { id: 'interface-temp', label: 'Interface Temperature', unit: '°C', invert: true },
+      { id: 'sag', label: 'Bridge Sag', unit: 'mm' },
+    ];
+  }
+
+  getOverlayData(overlayId, layerNum, moveIndex) {
+    const layers = overlayId === 'sag' ? this._sag : overlayId === 'interface-temp' ? this._interface : null;
+    return layers?.get(Number(layerNum))?.[moveIndex] || 0;
+  }
+
+  getFindings() { return [...this._findings]; }
+
+  getSummary() { return this._summary; }
+
+  clear() {
+    this._findings = [];
+    this._interface = new Map();
+    this._sag = new Map();
+    this._summary = { analyzed: false, verdict: null, counts: { change: 0, watch: 0 }, calibrated: {}, assumed: [], material: null };
+  }
+
+  analyze(layerMoves, profile) {
+    for (const _ of this._run(layerMoves, profile)) { /* run to completion */ }
+  }
+
+  async analyzeAsync(layerMoves, profile, onProgress) {
+    for (const progress of this._run(layerMoves, profile)) {
+      if (onProgress) onProgress(progress);
+      await new Promise(resolve => setTimeout(resolve, 0));
+    }
+    if (onProgress) onProgress(1);
+  }
+
+  *_run(layerMoves, profile) {
+    this.clear();
+    const layerNums = Object.keys(layerMoves).map(Number)
+      .filter(n => layerMoves[n]?.some(m => m.extrude))
+      .sort((a, b) => a - b);
+    if (layerNums.length === 0) return;
+
+    const run = this._prepare(profile);
+    const zByNumber = new Map((profile._layers || []).map(l => [l.number, l.zHeight]));
+    const worst = [];      // one entry per category per layer
+    let clock = 0, z = 0, below = null;
+
+    for (let li = 0; li < layerNums.length; li++) {
+      const layerNum = layerNums[li];
+      const moves = layerMoves[layerNum];
+      const given = zByNumber.get(layerNum);
+      const layerZ = given > z ? given : z + OUTCOME_DEFAULT_HEIGHT;
+      const height = layerZ - z <= 1 ? layerZ - z : OUTCOME_DEFAULT_HEIGHT;
+      z = layerZ;
+
+      const times = new Float64Array(moves.length);
+      for (let i = 0; i < moves.length; i++) {
+        const m = moves[i];
+        clock += Math.hypot(m.x2 - m.x1, m.y2 - m.y1) / ((m.feedRate || 1500) / 60);
+        times[i] = clock;
+      }
+
+      if (below) this._checkLayer(run, { layerNum, moves, times, below, z, height }, worst);
+      below = { index: buildSegmentIndex(moves, times, OUTCOME_CELL_MM), z };
+      if (li % OUTCOME_LAYERS_PER_YIELD === OUTCOME_LAYERS_PER_YIELD - 1) yield (li + 1) / layerNums.length;
+    }
+
+    this._checkLifting(run, layerMoves, layerNums[0], z, zByNumber.get(layerNums[0]) || OUTCOME_DEFAULT_HEIGHT, worst);
+    this._publish(worst);
+    this._summarise(run);
+  }
+
+  _prepare(profile) {
+    const material = getMaterialProfile(profile.material?.type || 'PLA', profile.material || {});
+    const printProfile = profile._printProfile || emptyProfile();
+    const { values, sources } = resolveInputs(material, printProfile);
+    return {
+      profile, material, inputs: values, sources,
+      events: scanConditions(profile._parsedLines || []),
+      calibration: calibrate(values, printProfile.measured || [], material.meltTemp),
+      missing: new Set(),
+    };
+  }
+
+  // Temperatures, fan and line width in effect for one move, noting what had to be assumed.
+  _conditions(run, move) {
+    const c = conditionsAt(run.events, move.lineIndex);
+    const { material, inputs } = run;
+    if (c.nozzle === null) run.missing.add('nozzle temperature');
+    if (c.bed === null) run.missing.add('bed temperature');
+    const bedRange = material.bedTempRange || [60, 60];
+    const chamberType = run.profile.environment?.chamberType;
+    return {
+      fan: c.fan,
+      nozzle: c.nozzle ?? material.meltTemp,
+      bed: c.bed ?? (bedRange[0] + bedRange[1]) / 2,
+      airTemp: inputs.chamberTemp ?? c.chamber ?? OUTCOME_CHAMBER_AIR[chamberType] ?? inputs.roomTemp,
+      width: run.profile._strandStateAt?.(move.lineIndex)?.width || OUTCOME_DEFAULT_WIDTH,
+    };
+  }
+
+  _checkLayer(run, layer, worst) {
+    const { moves, below, height } = layer;
+    const first = this._conditions(run, moves.find(m => m.extrude));
+    const spans = bridgeSpans(moves, below.index, first.width);
+    const bridged = new Uint8Array(moves.length);
+    this._checkBridges(run, layer, spans, bridged, worst);
+
+    const interfaceTemps = new Float32Array(moves.length);
+    let coldest = null, steepest = null;
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (!m.extrude) continue;
+      const c = this._conditions(run, m);
+      const isWall = /WALL|OVERHANG/i.test(m.type || '');
+      let belowTime, offset = 0;
+      if (isWall && !bridged[i]) {
+        ({ offset, belowTime } = strandSupport(m, below.index, c.width));
+      } else {
+        belowTime = nearestBelow(below.index, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2)?.time ?? null;
+      }
+
+      if (belowTime !== null) {
+        const tau = timeConstant(run.inputs, { width: c.width, height, fan: c.fan, contact: true });
+        const substrate = temperatureAt(c.nozzle, ambientAt(below.z, c.airTemp, c.bed), tau, Math.max(0, layer.times[i] - belowTime));
+        const bond = bondAt(run.inputs, { nozzle: c.nozzle, substrate });
+        interfaceTemps[i] = bond.interfaceTemp;
+        if (bond.verdict !== 'fine' && (!coldest || bond.interfaceTemp < coldest.interfaceTemp)) {
+          coldest = { ...bond, substrate, i, c };
+        }
+      }
+
+      if (offset > 0) {
+        const over = overhangOf(run.inputs, { offset, width: c.width, height, cleanAngle: run.calibration.overhang });
+        if (over.verdict !== 'fine' && (!steepest || over.unsupported > steepest.unsupported)) {
+          steepest = { ...over, i, c };
+        }
+      }
+    }
+    this._interface.set(layer.layerNum, interfaceTemps);
+
+    if (coldest) {
+      worst.push(this._entry('bonding', layer, coldest.i, coldest.verdict, -coldest.interfaceTemp,
+        'Weak layer bonding',
+        `Strands meet at ${coldest.interfaceTemp.toFixed(0)} °C (nozzle ${coldest.c.nozzle} °C, layer below ${coldest.substrate.toFixed(0)} °C); ${run.inputs.bondTemp} °C is wanted.`,
+        { interfaceTemp: coldest.interfaceTemp, substrateTemp: coldest.substrate, status: 'estimated' }));
+    }
+    if (steepest) {
+      const share = Math.round(steepest.unsupported * 100);
+      worst.push(this._entry('overhang', layer, steepest.i, steepest.verdict, steepest.unsupported,
+        'Overhang',
+        `${steepest.angleDeg.toFixed(0)}° from vertical, ${share}% of the line unsupported (${run.material.type}, fan ${Math.round(steepest.c.fan * 100)}%).`,
+        { angleDeg: steepest.angleDeg, unsupported: steepest.unsupported, status: run.calibration.calibrated.overhang ? 'calibrated' : 'estimated' }));
+    }
+  }
+
+  _checkBridges(run, layer, spans, bridged, worst) {
+    if (spans.length === 0) return;
+    const sag = new Float32Array(layer.moves.length);
+    let longest = null;
+    for (const span of spans) {
+      const c = this._conditions(run, layer.moves[span.start]);
+      const result = bridgeSag(run.inputs, { ...c, spanMm: span.spanMm, height: layer.height, factor: run.calibration.bridge });
+      for (let i = span.start; i <= span.end; i++) {
+        bridged[i] = 1;
+        sag[i] = Math.max(sag[i], result.sagMm);
+      }
+      if (result.verdict !== 'fine' && (!longest || result.sagMm > longest.sagMm)) longest = { ...result, ...span, c };
+    }
+    this._sag.set(layer.layerNum, sag);
+    if (!longest) return;
+    const status = run.calibration.calibrated.bridge ? 'calibrated' : 'estimated';
+    worst.push(this._entry('bridge', layer, longest.start, longest.verdict, longest.sagMm,
+      `Bridge, ${longest.spanMm.toFixed(0)} mm span`,
+      `${longest.spanMm.toFixed(0)} mm span, sag ${longest.sagMm.toFixed(1)} mm (${status}). ${run.material.type}, fan ${Math.round(longest.c.fan * 100)}%, soft for ${longest.softSeconds.toFixed(0)} s.`,
+      { spanMm: longest.spanMm, sagMm: longest.sagMm, status }));
+  }
+
+  // Each separate footprint on the bed is judged on its own size.
+  _checkLifting(run, layerMoves, firstNum, topZ, firstZ, worst) {
+    const moves = layerMoves[firstNum];
+    const hasBrim = moves.some(m => m.extrude && m.type === 'BRIM');
+    const cells = new Map();
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (!m.extrude || m.type === 'BRIM' || m.type === 'SKIRT') continue;
+      const steps = Math.max(1, Math.ceil(Math.hypot(m.x2 - m.x1, m.y2 - m.y1) / (OUTCOME_ISLAND_MM / 2)));
+      for (let s = 0; s <= steps; s++) {
+        const gx = Math.floor((m.x1 + (m.x2 - m.x1) * s / steps) / OUTCOME_ISLAND_MM);
+        const gy = Math.floor((m.y1 + (m.y2 - m.y1) * s / steps) / OUTCOME_ISLAND_MM);
+        cells.set(gx + ',' + gy, { gx, gy, i });
+      }
+    }
+
+    const seen = new Set();
+    let largest = null;
+    for (const [key, cell] of cells) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const stack = [cell];
+      let minX = cell.gx, maxX = cell.gx, minY = cell.gy, maxY = cell.gy;
+      while (stack.length) {
+        const { gx, gy } = stack.pop();
+        minX = Math.min(minX, gx); maxX = Math.max(maxX, gx);
+        minY = Math.min(minY, gy); maxY = Math.max(maxY, gy);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const next = (gx + dx) + ',' + (gy + dy);
+            if (cells.has(next) && !seen.has(next)) { seen.add(next); stack.push(cells.get(next)); }
+          }
+        }
+      }
+      const halfLengthMm = Math.hypot(maxX - minX, maxY - minY) * OUTCOME_ISLAND_MM / 2;
+      if (!largest || halfLengthMm > largest.halfLengthMm) largest = { halfLengthMm, i: cell.i };
+    }
+    if (!largest) return;
+
+    const c = this._conditions(run, moves[largest.i]);
+    const lift = liftOn(run.inputs, { halfLengthMm: largest.halfLengthMm, heightMm: topZ, airTemp: c.airTemp, hasBrim, factor: run.calibration.lift });
+    if (lift.verdict === 'fine') return;
+    const status = run.calibration.calibrated.lift ? 'calibrated' : 'estimated';
+    worst.push(this._entry('lifting', { layerNum: firstNum, moves, z: firstZ }, largest.i, lift.verdict, lift.ratio,
+      'Corners may lift',
+      `Footprint about ${(largest.halfLengthMm * 2).toFixed(0)} mm across pulls ${lift.pullKpa.toFixed(0)} kPa against ${lift.gripKpa.toFixed(0)} kPa of bed grip (${status}). ${run.material.type}, air ${c.airTemp.toFixed(0)} °C.`,
+      { pullKpa: lift.pullKpa, gripKpa: lift.gripKpa, status }));
+  }
+
+  _entry(category, layer, moveIndex, verdict, score, title, description, metadata) {
+    const m = layer.moves[moveIndex];
+    return {
+      category, verdict, score, title, description, metadata,
+      first: layer.layerNum, last: layer.layerNum,
+      lineStart: m.lineIndex, lineEnd: m.lineIndex,
+      xyz: { x: (m.x1 + m.x2) / 2, y: (m.y1 + m.y2) / 2, z: layer.z },
+    };
+  }
+
+  // Consecutive layers with the same problem become one finding, described by the worst.
+  _publish(worst) {
+    const open = new Map();
+    const merged = [];
+    for (const entry of worst) {
+      const key = entry.category + entry.verdict;
+      const run = open.get(key);
+      if (run && entry.first === run.last + 1) {
+        run.last = entry.first;
+        run.lineEnd = entry.lineEnd;
+        if (entry.score > run.score) {
+          Object.assign(run, { score: entry.score, title: entry.title, description: entry.description, metadata: entry.metadata, xyz: entry.xyz });
+        }
+      } else {
+        const next = { ...entry };
+        open.set(key, next);
+        merged.push(next);
+      }
+    }
+    this._findings = merged.map((e, n) => ({
+      id: `outcome-${e.category}-${n}`,
+      engine: 'outcome',
+      severity: OUTCOME_SEVERITY[e.verdict],
+      category: e.category,
+      title: e.first === e.last ? e.title : `${e.title} (layers ${e.first}-${e.last})`,
+      description: e.description,
+      suggestion: OUTCOME_FIXES[e.category],
+      location: { layer: e.first, lineStart: e.lineStart, lineEnd: e.lineEnd, xyz: e.xyz },
+      metadata: e.metadata,
+    }));
+  }
+
+  _summarise(run) {
+    const counts = {
+      change: this._findings.filter(f => f.severity === 'critical').length,
+      watch: this._findings.filter(f => f.severity === 'warning').length,
+    };
+    this._summary = {
+      analyzed: true,
+      verdict: counts.change ? 'change' : counts.watch ? 'watch' : 'fine',
+      counts,
+      calibrated: run.calibration.calibrated,
+      assumed: [...run.missing, ...PROFILE_FIELDS.filter(f => run.sources[f.key] === 'assumed').map(f => f.label)],
+      material: run.material.type,
+    };
+  }
+}
