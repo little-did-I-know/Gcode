@@ -330,6 +330,7 @@ function setSimulationSources() {
   analysisProfile._parsedLines = parser.lines;
   analysisProfile._layers = parser.layers;
   analysisProfile._strandStateAt = i => parser.strandStateAt(i);
+  analysisProfile._filamentDiameters = parser.filamentDiameters;
   analysisProfile._printProfile = loadProfile(localStorage);
 }
 
@@ -615,4 +616,5 @@ applyTheme(getPreferredTheme());
 initWarpControls();
 
 renderOutcomeAdvanced();
-bindAdvanced(document.getElementById('outcomeAdvanced'), () => loadProfile(localStorage), onPrintProfileChange, message => showToast(message, 'error'));
+bindAdvanced(document.getElementById('outcomeAdvanced'), () => loadProfile(localStorage), onPrintProfileChange, message => showToast(message, 'error'), () => measureContext(
+  outcomeEngine.getSummary(), analysisProfile.material?.type, loadProfile(localStorage).values, analysisProfile.environment?.chamberType));

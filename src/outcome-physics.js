@@ -51,17 +51,19 @@ export function liftOn(inputs, { halfLengthMm, heightMm, airTemp, hasBrim, facto
 
 const positive = (...values) => values.every(v => Number.isFinite(v) && v > 0);
 
-export function calibrate(inputs, measured, nozzle) {
+// Entries recorded against another material are left out.
+export function calibrate(inputs, measured, nozzle, type = null) {
   const ratios = [];
   let overhang = null, lift = 1, liftSeen = false;
   for (const entry of measured) {
+    if (entry.material && type && entry.material !== type) continue;
     if (entry.kind === 'bridge' && positive(entry.spanMm) && Number.isFinite(entry.sagMm) && entry.sagMm >= 0) {
       const estimate = bridgeSag(inputs, { ...REFERENCE_STRAND, spanMm: entry.spanMm, nozzle, airTemp: inputs.roomTemp }).sagMm;
       if (estimate > 0) ratios.push(Math.max(entry.sagMm, 0.05) / estimate);
     } else if (entry.kind === 'overhang' && positive(entry.angleDeg)) {
       overhang = Math.max(overhang ?? 0, entry.angleDeg);
     } else if (entry.kind === 'lift' && positive(entry.halfLengthMm, entry.heightMm)) {
-      const { ratio } = liftOn(inputs, { ...entry, airTemp: inputs.roomTemp, hasBrim: false, factor: lift });
+      const { ratio } = liftOn(inputs, { ...entry, airTemp: entry.airTemp ?? inputs.roomTemp, hasBrim: false, factor: lift });
       if (ratio <= 0) continue;
       lift = entry.lifted ? Math.max(lift, 1.05 * lift / ratio) : Math.min(lift, 0.95 * lift / ratio);
       liftSeen = true;

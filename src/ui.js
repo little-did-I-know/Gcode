@@ -2042,15 +2042,23 @@ async function onPrintProfileChange(profile) {
     showToast('The profile could not be saved in this browser.', 'error');
   }
   analysisProfile._printProfile = profile;
+  await refreshOutcome();
+}
+
+// After any change to the profile, material or chamber.
+async function refreshOutcome() {
   renderOutcomeAdvanced();
-  if (!analysisManager.isAnalyzed('outcome')) return;
-  analysisManager.invalidate('outcome');
-  await analysisManager.ensureEngineAsync('outcome');
+  if (!outcomeEngine.isActive()) return;
+  const summary = document.getElementById('outcomeSummary');
+  if (summary) summary.innerHTML = '<div class="outcome-summary">Updating...</div>';
+  if (!await rerunOutcome(analysisManager, outcomeEngine)) return;
   heatmapLayerStats = {};
   Diagnostics.scan(parser);
   Diagnostics.scanDeep();
   updateDiagnosticBadge();
-  renderAnalysisPanel();
+  // the list runs every engine, so only redraw it if they all already have
+  if (analysisManager.isAllAnalyzed()) renderAnalysisPanel();
+  else renderOutcomeSummary();
   viewer.clearBuffers();
   if (currentView === 'visual') viewer.render(viewer.currentLayer);
 }
@@ -2118,14 +2126,13 @@ function renderAnalysisPanel() {
     for (const finding of engineFindings) {
       const icon = SEVERITY_ICON[finding.severity] || '';
       const cls = SEVERITY_CLASS[finding.severity] || '';
-      const desc = (finding.description || '').replace(/"/g, '&quot;');
-      const suggestion = (finding.suggestion || '').replace(/"/g, '&quot;');
-      const tipDesc = (finding.description || '').replace(/</g, '&lt;');
-      const tipSugg = (finding.suggestion || '').replace(/</g, '&lt;');
+      const desc = escapeOutcome(finding.description || '');
+            const tipDesc = desc;
+      const tipSugg = escapeOutcome(finding.suggestion || '');
       html += '<div class="analysis-finding ' + cls + '" onclick="navigateToFinding(\'' + finding.id + '\')">' +
         '<span class="finding-icon">' + icon + '</span>' +
         '<div class="finding-text">' +
-          '<div class="finding-title">' + finding.title + '</div>' +
+          '<div class="finding-title">' + escapeOutcome(finding.title) + '</div>' +
           '<div class="finding-desc">' + desc + '</div>' +
           '<div class="finding-tooltip">' +
             '<div class="finding-tooltip-desc">' + tipDesc + '</div>' +
@@ -2228,7 +2235,7 @@ function onMaterialChange(type) {
     analysisProfile.material = getMaterialProfile(type);
   }
   analysisProfile._manualMaterial = true;
-  renderOutcomeAdvanced();
+  refreshOutcome();
   const inferred = document.getElementById('analysisMaterialInferred');
   if (inferred) inferred.textContent = '(manual)';
 }
@@ -2268,7 +2275,7 @@ function loadMaterialProfileFile(input) {
 
       analysisProfile.material = merged;
       analysisProfile._manualMaterial = true;
-      renderOutcomeAdvanced();
+      refreshOutcome();
       showToast('Material profile "' + custom.name + '" loaded');
       renderCustomMaterials();
     } catch (err) {
@@ -2313,6 +2320,7 @@ function onAnalysisDepthChange(value) {
 function onChamberTypeChange(value) {
   if (!analysisProfile.environment) analysisProfile.environment = {};
   analysisProfile.environment.chamberType = value;
+  refreshOutcome();
 }
 
 function navigateToFinding(findingId) {

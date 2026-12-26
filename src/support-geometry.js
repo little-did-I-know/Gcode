@@ -1,6 +1,8 @@
 // What lies under each strand: distances to the layer below, bridge spans and overhang offsets.
 
 const TOUCHING_MM = 0.01;
+// A strand still overlapping the one below is leaning on it (an overhang), not bridging
+const BRIDGE_OVERLAP = 0.95;
 const cellKey = (gx, gy) => gx * 100003 + gy;
 
 export function buildSegmentIndex(moves, times, cellMm = 2) {
@@ -73,7 +75,7 @@ export function bridgeSpans(moves, index, width, stepMm = 0.5, isHeld = null) {
       const t = s / count;
       const x = m.x1 + (m.x2 - m.x1) * t, y = m.y1 + (m.y2 - m.y1) * t;
       const hit = nearestBelow(index, x, y);
-      const supported = (hit && hit.distance <= width / 2) || (isHeld !== null && isHeld(x, y));
+      const supported = (hit && hit.distance < width * BRIDGE_OVERLAP) || (isHeld !== null && isHeld(x, y));
       const away = anchor ? Math.hypot(x - anchor.x, y - anchor.y) : 0;
       if (supported) {
         if (gap && anchor) spans.push({ start: anchor.move, end: i, spanMm: Math.max(reach, away) });

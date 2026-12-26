@@ -13,12 +13,12 @@ const MEASURED_FORMS = [
   { kind: 'lift', title: 'A part that lifted or held', fields: [['acrossMm', 'Width across mm'], ['heightMm', 'Height mm']] },
 ];
 
-const escapeOutcome = text => String(text).replace(/[&<>"']/g, c =>
+export const escapeOutcome = text => String(text).replace(/[&<>"']/g, c =>
   ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
 
 export function summaryHtml(summary) {
   if (!summary?.analyzed) {
-    return '<div class="outcome-summary">Not analyzed. Run analysis on a file with layers to check it.</div>';
+    return `<div class="outcome-summary">Not analyzed. ${escapeOutcome(summary?.reason || 'Run analysis on a file with layers to check it.')}</div>`;
   }
   const { verdict, counts, calibrated, assumed, material } = summary;
   const done = Object.keys(calibrated).filter(k => calibrated[k]);
@@ -64,7 +64,8 @@ export function advancedHtml(inputs, profile) {
 }
 
 // Returns the new profile, or null when the entry is incomplete or not positive.
-export function addMeasured(profile, kind, raw) {
+// `context` records what the part was printed in: { material, airTemp }.
+export function addMeasured(profile, kind, raw, context = {}) {
   const number = (key, allowZero = false) => {
     const n = String(raw[key] ?? '').trim() === '' ? NaN : Number(raw[key]);
     return Number.isFinite(n) && (n > 0 || (allowZero && n === 0)) ? n : NaN;
@@ -75,7 +76,17 @@ export function addMeasured(profile, kind, raw) {
   else if (kind === 'lift') entry = { kind, halfLengthMm: number('acrossMm') / 2, heightMm: number('heightMm'), lifted: raw.lifted === 'yes' };
   else return null;
   if (Object.values(entry).some(v => Number.isNaN(v))) return null;
+  if (context.material) entry.material = context.material;
+  if (kind === 'lift' && Number.isFinite(context.airTemp)) entry.airTemp = context.airTemp;
   return { ...profile, measured: [...profile.measured, entry] };
+}
+
+// Re-runs the simulation after a settings change. True when its results are up to date.
+export async function rerunOutcome(manager, engine) {
+  if (!engine.isActive()) return false;
+  manager.invalidate('outcome');
+  await manager.ensureEngineAsync('outcome');
+  return manager.isAnalyzed('outcome');
 }
 
 export function removeMeasured(profile, index) {
@@ -90,7 +101,7 @@ function downloadProfile(profile) {
   URL.revokeObjectURL(link.href);
 }
 
-export function bindAdvanced(root, getProfile, onChange, onError) {
+export function bindAdvanced(root, getProfile, onChange, onError, getContext) {
   root.addEventListener('change', async e => {
     const { key, action } = e.target.dataset;
     if (key) onChange(setValue(getProfile(), key, e.target.value));
@@ -109,9 +120,17 @@ export function bindAdvanced(root, getProfile, onChange, onError) {
     else if (add) {
       const form = e.target.closest('[data-form]');
       const raw = Object.fromEntries([...form.querySelectorAll('[data-m]')].map(el => [el.dataset.m, el.value]));
-      const next = addMeasured(getProfile(), add, raw);
+      const next = addMeasured(getProfile(), add, raw, getContext?.());
       if (next) onChange(next); else onError('Fill in every number with a positive value.');
     } else if (action === 'export') downloadProfile(getProfile());
     else if (action === 'clear') onChange(emptyProfile());
   });
+}
+
+// The material and air temperature a measured part was printed in.
+export function measureContext(summary, dropdownMaterial, values, chamberType) {
+  return {
+    material: summary?.material?.split(' + ')[0] || dropdownMaterial || 'PLA',
+    airTemp: values.chamberTemp ?? { enclosed: 35, heated: 60 }[chamberType] ?? values.roomTemp ?? 22,
+  };
 }

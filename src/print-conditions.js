@@ -2,13 +2,46 @@
 
 export function scanConditions(lines) {
   const events = [];
+  const temps = []; // nozzle target per hotend
+  const maps = {};  // Bambu headers: filament slot -> extruder -> the T number M104 uses
+  let active = 0;
+  const hotendOf = slot => {
+    const extruder = maps.filament_map?.[slot];
+    if (extruder === undefined) return slot; // elsewhere a tool is its own hotend
+    return maps.physical_extruder_map?.[extruder - 1] ?? extruder - 1;
+  };
   let state = { nozzle: null, bed: null, chamber: null, fan: 0 };
-  for (let i = 0; i < lines.length; i++) {
-    if (lines[i].charCodeAt(0) !== 77) continue; // 'M'
-    const change = readCondition(lines[i]);
-    if (!change || state[change[0]] === change[1]) continue;
-    state = { ...state, [change[0]]: change[1] };
+  const apply = (key, value, i) => {
+    if (state[key] === value) return;
+    state = { ...state, [key]: value };
     events.push({ ...state, lineIndex: i });
+  };
+  for (let i = 0; i < lines.length; i++) {
+    const first = lines[i].charCodeAt(0);
+    // Bambu indents much of its start G-code
+    const line = first === 32 || first === 9 ? lines[i].trimStart() : lines[i];
+    if (line.charCodeAt(0) === 59) { // ';'
+      const m = line.match(/^;\s*(filament_map|physical_extruder_map)\s*=\s*([\d,\s]+)$/);
+      if (m) maps[m[1]] = m[2].split(',').map(Number);
+      continue;
+    }
+    if (line.charCodeAt(0) === 84) { // 'T'
+      const m = line.match(/^T(\d+)(?=\s|;|$)/);
+      if (m && Number(m[1]) < 32) {
+        active = hotendOf(Number(m[1]));
+        if (temps[active] !== undefined) apply('nozzle', temps[active], i);
+      }
+      continue;
+    }
+    if (line.charCodeAt(0) !== 77) continue; // 'M'
+    const change = readCondition(line);
+    if (!change) continue;
+    const [key, value, tool] = change;
+    if (key === 'nozzle') {
+      temps[tool ?? active] = value;
+      if (tool !== null && tool !== active) continue; // an idle tool
+    }
+    apply(key, value, i);
   }
   return events;
 }
@@ -30,7 +63,7 @@ function readCondition(line) {
   // Bambu's M109 also takes R (wait while cooling)
   const value = param('S') ?? param('R');
   if (value === null) return null;
-  if (code === '104' || code === '109') return value > 0 ? ['nozzle', value] : null;
+  if (code === '104' || code === '109') return value > 0 ? ['nozzle', value, param('T')] : null;
   if (code === '140' || code === '190') return ['bed', value];
   return ['chamber', value > 0 ? value : null]; // S0 is heater off, not a 0 °C chamber
 }

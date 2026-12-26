@@ -464,7 +464,7 @@ export const DEFAULT_THRESHOLDS = {
   'warp-tolerance':          { critical: 0.8, warning: 0.4 },
 };
 
-function matchFilamentName(fc) {
+export function matchFilamentName(fc) {
   // Check specific variants before base types
   if (fc.includes('PPS-CF') || fc.includes('PPS')) return 'PPS-CF';
   if (fc.includes('PPA-CF') || fc.includes('PPA')) return 'PPA-CF';

@@ -37,7 +37,7 @@ describe('OutcomeEngine', () => {
     assert.strictEqual(f.location.layer, 1);
     assert.strictEqual(f.metadata.status, 'estimated');
     assert.ok(Math.abs(f.metadata.spanMm - 34) <= 1);
-    assert.match(f.description, /34 mm/);
+    assert.match(f.description, /3[34] mm/);
     assert.ok(engine.getOverlayData('sag', 1, 0) > 0.5);
     assert.strictEqual(engine.getSummary().verdict, 'change');
     assert.strictEqual(of(engine, 'overhang').length, 0, 'a bridge is not also an overhang');

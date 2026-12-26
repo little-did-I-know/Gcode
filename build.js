@@ -62,7 +62,7 @@ for (const file of FILES) {
   // Strip ES module syntax: remove import lines, strip export keyword from declarations
   code = code.replace(/^import\s.+$/gm, '');
   code = code.replace(/^export\s+default\s+/gm, '');
-  code = code.replace(/^export\s+(?=(class|function|const|let|var)\s)/gm, '');
+  code = code.replace(/^export\s+(?=(async\s+function|class|function|const|let|var)\s)/gm, '');
   code = code.replace(/^export\s*\{[^}]*\}\s*;?\s*$/gm, '');
   js += code + '\n';
 }
