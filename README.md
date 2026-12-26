@@ -17,7 +17,7 @@ A browser-based G-code editor and print analyzer for 3D printing. Inspect layers
 
 **Realistic view:** see the print as solid, lit strands in your filament colors, with a picker for Bambu filament colors (color data from [BambuStudio](https://github.com/bambulab/BambuStudio)).
 
-**Will it print:** the Analysis tab simulates cooling, bridges, overhangs, layer bonding and lifting from your file's temperatures, fan and speeds, and reports them in °C, mm, degrees and kPa. The results are estimates: several inputs are assumptions, not published values. Open **Advanced** to enter your own measurements (a test bridge, a part that lifted), which correct the estimates for your printer.
+**Will it print:** the Analysis tab simulates cooling, bridges, overhangs, layer bonding and lifting from your file's temperatures, fan and speeds, and reports them in °C, mm, degrees and kPa. The results are estimates: several inputs are assumptions, not published values. Open **Advanced** to enter your own measurements (a test bridge, a part that lifted), which correct the estimates for your printer. Files that print objects one at a time from Cura can't be checked. On multi-material files, the Advanced menu shows only the selected material's defaults.
 
 ## Getting Started
 
