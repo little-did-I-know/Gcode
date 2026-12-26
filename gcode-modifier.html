@@ -1976,7 +1976,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G0 F9000 ; Set travel speed to 150mm/s\nG0 X100 Y100 ; Move nozzle to center of bed\nG0 Z10 ; Raise nozzle 10mm above bed',
     template: 'G0 X__ Y__ F9000',
-    firmware: { bambu: null, klipper: null, marlin: 'G0 and G1 behave identically in Marlin \u2014 both respect the F parameter.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'G0 and G1 behave identically in Marlin \u2014 both respect the F parameter.', rrf: null }
   },
   { code: 'G1', name: 'Linear Move', category: 'Movement',
     description: 'Move the print head in a straight line at a controlled speed. This is the most common command \u2014 it does all the actual printing. When E is included, filament is pushed through the nozzle as the head moves.',
@@ -1989,7 +1989,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Print a 10mm line along X axis:\nG1 X10 Y0 E0.5 F1500 ; Move 10mm right, extrude 0.5mm of filament at 25mm/s\n; Move to next layer:\nG1 Z0.4 F600 ; Raise nozzle to 0.4mm (layer 2 at 0.2mm height)\n; Retraction (pull filament back to prevent oozing):\nG1 E-1.0 F2400 ; Retract 1mm of filament at 40mm/s',
     template: 'G1 X__ Y__ Z__ F1500 E__',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'G2', name: 'Clockwise Arc', category: 'Movement',
     description: 'Move in a clockwise arc. I and J are the offsets from the current position to the center of the arc. The nozzle traces the arc from where it is now to the X,Y endpoint.',
@@ -2003,7 +2003,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Draw a half circle (180\u00b0) with 5mm radius:\n; Starting at X0 Y0, center at X5 Y0, ending at X10 Y0\nG2 X10 Y0 I5 J0 F1200 E0.8\n; Draw a full circle with 10mm radius:\nG2 I10 J0 F1200 E3.14',
     template: 'G2 X__ Y__ I__ J__ F1200',
-    firmware: { bambu: 'Bambu Lab firmware supports arc commands natively.', klipper: 'Enable arc support with [gcode_arcs] in printer.cfg.', marlin: 'Enable ARC_SUPPORT in Configuration_adv.h.', reprap: null }
+    firmware: { bambu: 'Bambu Lab firmware supports arc commands natively.', klipper: 'Enable arc support with [gcode_arcs] in printer.cfg.', marlin: 'Enable ARC_SUPPORT in Configuration_adv.h.', rrf: null }
   },
   { code: 'G3', name: 'Counter-Clockwise Arc', category: 'Movement',
     description: 'Same as G2, but the arc goes counter-clockwise. All parameters work identically.',
@@ -2017,7 +2017,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Counter-clockwise half circle:\nG3 X10 Y0 I5 J0 F1200 E0.8',
     template: 'G3 X__ Y__ I__ J__ F1200',
-    firmware: { bambu: null, klipper: 'Enable arc support with [gcode_arcs] in printer.cfg.', marlin: 'Enable ARC_SUPPORT in Configuration_adv.h.', reprap: null }
+    firmware: { bambu: null, klipper: 'Enable arc support with [gcode_arcs] in printer.cfg.', marlin: 'Enable ARC_SUPPORT in Configuration_adv.h.', rrf: null }
   },
   { code: 'G4', name: 'Dwell (Pause)', category: 'Movement',
     description: 'Pause the printer for a set amount of time without moving. Useful for letting the nozzle heat stabilize, waiting for a fan to spin up, or adding a brief pause between moves for cooling.',
@@ -2027,7 +2027,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G4 P500 ; Pause for 0.5 seconds\nG4 S2 ; Pause for 2 seconds\n; Wait for fan to reach speed after turning on:\nM106 S255 ; Fan to 100%\nG4 P1500 ; Wait 1.5 seconds for fan spin-up',
     template: 'G4 P1000',
-    firmware: { bambu: null, klipper: 'Klipper only supports P (milliseconds). The S parameter is not recognized.', marlin: 'Marlin supports both P (milliseconds) and S (seconds).', reprap: null }
+    firmware: { bambu: null, klipper: 'Klipper only supports P (milliseconds). The S parameter is not recognized.', marlin: 'Marlin supports both P (milliseconds) and S (seconds).', rrf: null }
   },
   { code: 'G5', name: 'Bézier Spline', category: 'Movement', supportedBy: ['marlin'],
     description: 'Move using a cubic Bézier curve for smoother paths than arc moves (G2/G3). The curve is defined by the current position, two control points (specified as offsets), and the endpoint. Produces very smooth toolpaths for decorative or organic shapes.',
@@ -2043,7 +2043,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Draw an S-curve from current position to X20 Y20:\nG5 X20 Y20 I5 J10 P-5 Q-10 E1.5 F1200',
     template: 'G5 X__ Y__ I__ J__ P__ Q__ F1200',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires BEZIER_CURVE_SUPPORT to be enabled in Configuration_adv.h.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires BEZIER_CURVE_SUPPORT to be enabled in Configuration_adv.h.', rrf: null }
   },
   { code: 'G10', name: 'Firmware Retract', category: 'Movement', supportedBy: ['marlin', 'klipper', 'rrf'],
     description: 'Retract filament using firmware-configured length and speed instead of explicit E moves. Paired with G11 (recover). This is useful because the slicer does not need to know retraction settings — the firmware handles it, making it easy to tune retraction without reslicing.',
@@ -2052,14 +2052,14 @@ const GCODE_REFERENCE = [
     ],
     example: '; Retract before travel move:\nG10 ; Retract filament (firmware settings)\nG0 X100 Y100 ; Travel to new position\nG11 ; Recover filament\n; With override:\nG10 S0.8 ; Retract 0.8mm instead of configured default',
     template: 'G10',
-    firmware: { bambu: null, klipper: 'Requires [firmware_retraction] section in printer.cfg. Retract/recover lengths set via SET_RETRACTION.', marlin: 'Requires FWRETRACT to be enabled. Configure lengths with M207/M208.', reprap: 'Uses retraction settings configured via M207.' }
+    firmware: { bambu: null, klipper: 'Requires [firmware_retraction] section in printer.cfg. Retract/recover lengths set via SET_RETRACTION.', marlin: 'Requires FWRETRACT to be enabled. Configure lengths with M207/M208.', rrf: 'Uses retraction settings configured via M207.' }
   },
   { code: 'G11', name: 'Firmware Recover (Unretract)', category: 'Movement', supportedBy: ['marlin', 'klipper', 'rrf'],
     description: 'Push filament back after a G10 retraction using firmware-configured recovery length and speed. Always use G11 after G10 — do not mix firmware retraction with manual E moves.',
     params: [],
     example: '; Standard retract/recover sequence:\nG10 ; Retract filament\nG0 X50 Y50 ; Travel move\nG11 ; Recover filament\nG1 X60 Y50 E0.5 F1500 ; Resume printing',
     template: 'G11',
-    firmware: { bambu: null, klipper: 'Requires [firmware_retraction] section in printer.cfg.', marlin: 'Requires FWRETRACT to be enabled. Recovery settings configured with M208.', reprap: 'Uses recovery settings configured via M207.' }
+    firmware: { bambu: null, klipper: 'Requires [firmware_retraction] section in printer.cfg.', marlin: 'Requires FWRETRACT to be enabled. Recovery settings configured with M208.', rrf: 'Uses recovery settings configured via M207.' }
   },
   { code: 'G12', name: 'Nozzle Clean', category: 'Movement', supportedBy: ['marlin'],
     description: 'Run the nozzle cleaning sequence. Moves the nozzle across a cleaning brush or wiper pad using a configured pattern. Helps remove oozing filament before printing to improve first-layer adhesion.',
@@ -2070,14 +2070,14 @@ const GCODE_REFERENCE = [
     ],
     example: '; Clean nozzle with 3 straight strokes:\nG12 P0 S3\n; Zig-zag clean with 5 triangles, 2 strokes:\nG12 P1 S2 T5',
     template: 'G12 P0 S3',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires NOZZLE_CLEAN_FEATURE to be enabled. Brush position configured in Configuration.h.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires NOZZLE_CLEAN_FEATURE to be enabled. Brush position configured in Configuration.h.', rrf: null }
   },
   { code: 'G20', name: 'Set Units to Inches', category: 'Movement',
     description: 'Switch coordinate interpretation to inches. After G20, a command like G1 X1 means move to 1 inch (25.4mm). Most 3D printers use millimeters (G21) by default. Use with caution — nearly all slicers output millimeters.',
     params: [],
     example: 'G20 ; Switch to inches\nG1 X1 Y1 F60 ; Move to 1 inch, 1 inch at 1 inch/min\nG21 ; Switch back to millimeters (recommended)',
     template: 'G20',
-    firmware: { bambu: null, klipper: null, marlin: 'Supported, but G21 (millimeters) is the standard for 3D printing.', reprap: 'Supported, but G21 (millimeters) is the standard for 3D printing.' }
+    firmware: { bambu: null, klipper: null, marlin: 'Supported, but G21 (millimeters) is the standard for 3D printing.', rrf: 'Supported, but G21 (millimeters) is the standard for 3D printing.' }
   },
   { code: 'G27', name: 'Park Toolhead', category: 'Movement', supportedBy: ['marlin', 'klipper'],
     description: 'Move the print head to a predefined parking position. Useful during filament changes, mid-print pauses, or when you need the nozzle out of the way. The parking position is configured in firmware.',
@@ -2086,7 +2086,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Park for filament change:\nG27 P2 ; Raise Z then park at XY position\n; Simple XY park:\nG27 P0 ; Move to park XY, leave Z alone',
     template: 'G27 P2',
-    firmware: { bambu: null, klipper: 'Typically implemented as a custom [gcode_macro G27] or using toolhead_park configuration.', marlin: 'Requires NOZZLE_PARK_FEATURE to be enabled. Park position set in Configuration.h.', reprap: null }
+    firmware: { bambu: null, klipper: 'Typically implemented as a custom [gcode_macro G27] or using toolhead_park configuration.', marlin: 'Requires NOZZLE_PARK_FEATURE to be enabled. Park position set in Configuration.h.', rrf: null }
   },
   { code: 'G28', name: 'Home Axes', category: 'Movement',
     description: 'Move the print head to the home position (0,0,0) using the endstop switches. With no parameters, homes all three axes. You can home individual axes by specifying them.',
@@ -2097,21 +2097,21 @@ const GCODE_REFERENCE = [
     ],
     example: 'G28 ; Home all axes (X, Y, and Z)\nG28 X Y ; Home only X and Y, leave Z where it is\nG28 Z ; Home only Z axis',
     template: 'G28',
-    firmware: { bambu: null, klipper: 'Uses [homing_override] or [safe_z_home] if configured.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Uses [homing_override] or [safe_z_home] if configured.', marlin: null, rrf: null }
   },
   { code: 'G90', name: 'Absolute Positioning', category: 'Movement',
     description: 'Switch to absolute positioning. All X/Y/Z values in G0/G1 are measured from the bed origin (0,0,0). This is the default mode \u2014 "G1 X50" means "go to position 50mm".',
     params: [],
     example: 'G90 ; Switch to absolute mode\nG1 X50 Y50 ; Move to (50, 50) on the bed\nG1 X100 ; Move to X=100 (not 100mm further)',
     template: 'G90',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: 'In RepRapFirmware, G90 also affects the extruder. Use M82/M83 to set extruder mode independently.' }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: 'In RepRapFirmware, G90 also affects the extruder. Use M82/M83 to set extruder mode independently.' }
   },
   { code: 'G91', name: 'Relative Positioning', category: 'Movement',
     description: 'Switch to relative (incremental) positioning. All X/Y/Z values are distances to move from the current position. "G1 X50" means "move 50mm to the right". Remember to switch back to G90 when done.',
     params: [],
     example: '; Lift nozzle 5mm and move aside (common pause sequence):\nG91 ; Switch to relative\nG1 Z5 F600 ; Lift nozzle 5mm\nG1 X-10 Y-10 F3000 ; Move 10mm left and 10mm forward\nG90 ; Switch back to absolute',
     template: 'G91\nG1 Z5 F600\nG90',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: 'In RepRapFirmware, G91 also affects the extruder.' }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: 'In RepRapFirmware, G91 also affects the extruder.' }
   },
   { code: 'G92', name: 'Set Position', category: 'Movement',
     description: 'Tell the printer "you are now at this position" without actually moving. Most commonly used as G92 E0 to reset the extruder counter to zero (prevents E values from getting very large).',
@@ -2123,7 +2123,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G92 E0 ; Reset extruder to zero (most common use)\n; After a filament change, if you need to recalibrate Z:\nG92 Z10.2 ; Tell printer current Z is 10.2mm',
     template: 'G92 E0',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
 
   // \u2500\u2500 Temperature \u2500\u2500
@@ -2135,7 +2135,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Start preheating while doing other things:\nM104 S200 ; Begin heating nozzle to 200\u00b0C\nG28 ; Home axes while nozzle heats up\nM109 S200 ; Now wait for it to reach 200\u00b0C',
     template: 'M104 S200',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M109', name: 'Wait for Hotend Temperature', category: 'Temperature',
     description: 'Set the nozzle temperature and WAIT until it reaches the target before continuing. The printer will not execute any more commands until the temperature is reached. This blocks the print.',
@@ -2145,7 +2145,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Wait for PLA temperature:\nM109 S200 ; Heat to 200\u00b0C and wait\n; Wait for exact temperature (useful after switching materials):\nM109 R180 ; Wait until nozzle is exactly 180\u00b0C, even if cooling down',
     template: 'M109 S200',
-    firmware: { bambu: null, klipper: null, marlin: 'S waits only for heating. R waits for both heating and cooling.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'S waits only for heating. R waits for both heating and cooling.', rrf: null }
   },
   { code: 'M140', name: 'Set Bed Temperature', category: 'Temperature',
     description: 'Start heating the print bed and continue immediately \u2014 does NOT wait. Beds heat slowly (can take several minutes), so start early. Use M190 to wait.',
@@ -2154,7 +2154,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Preheat bed early (beds are slow to heat):\nM140 S60 ; Start heating bed to 60\u00b0C\nM104 S200 ; Also start heating nozzle\nG28 ; Home while everything heats\nM190 S60 ; Now wait for bed\nM109 S200 ; Then wait for nozzle',
     template: 'M140 S60',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M190', name: 'Wait for Bed Temperature', category: 'Temperature',
     description: 'Set the bed temperature and WAIT until reached. Can take 2-5 minutes depending on target. Usually paired with M140 for efficient preheating.',
@@ -2164,7 +2164,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M190 S60 ; Heat bed to 60\u00b0C and wait\nM190 R45 ; Wait for bed to cool to exactly 45\u00b0C',
     template: 'M190 S60',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M106', name: 'Set Fan Speed', category: 'Temperature',
     description: 'Control the part cooling fan. The fan blows on the printed plastic to cool it quickly. Speed is 0-255 where 0=off and 255=full blast. To convert percentage: multiply by 2.55 (50% = 128).',
@@ -2174,21 +2174,21 @@ const GCODE_REFERENCE = [
     ],
     example: 'M106 S255 ; Fan at 100% (max cooling, good for PLA)\nM106 S128 ; Fan at 50% (good for PETG bridges)\nM106 S0 ; Fan off (same as M107)\n; For Bambu Lab auxiliary fan:\nM106 P1 S255 ; Turn on aux fan at full speed',
     template: 'M106 S255',
-    firmware: { bambu: 'P0 = part cooling fan, P1 = auxiliary fan, P2 = chamber fan.', klipper: 'Fan must be defined as [fan] in printer.cfg. Additional fans use [fan_generic].', marlin: null, reprap: null }
+    firmware: { bambu: 'P0 = part cooling fan, P1 = auxiliary fan, P2 = chamber fan.', klipper: 'Fan must be defined as [fan] in printer.cfg. Additional fans use [fan_generic].', marlin: null, rrf: null }
   },
   { code: 'M107', name: 'Fan Off', category: 'Temperature',
     description: 'Turn off the part cooling fan completely. Shortcut for M106 S0.',
     params: [],
     example: '; Turn fan off for first few layers (better bed adhesion):\nM107 ; Fan off\n; ... print first 3 layers ...\nM106 S255 ; Fan on for remaining layers',
     template: 'M107',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M105', name: 'Report Temperatures', category: 'Temperature',
     description: 'Request current temperatures of all heaters. Printer responds with a line like "ok T:205.3 /210.0 B:59.8 /60.0". T=hotend, B=bed. Most host software (OctoPrint, etc.) polls this automatically.',
     params: [],
     example: 'M105 ; Report current temperatures\n; Response: ok T:205.3 /210.0 B:59.8 /60.0',
     template: 'M105',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M141', name: 'Set Chamber Temp', category: 'Temperature',
     supportedBy: ['marlin', 'klipper', 'rrf'],
@@ -2198,7 +2198,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M141 S50 ; Set chamber temperature to 50°C',
     template: 'M141 S__',
-    firmware: { bambu: null, klipper: 'Requires [heater_generic chamber] or similar in printer.cfg.', marlin: 'Requires TEMP_SENSOR_CHAMBER.', reprap: null }
+    firmware: { bambu: null, klipper: 'Requires [heater_generic chamber] or similar in printer.cfg.', marlin: 'Requires TEMP_SENSOR_CHAMBER.', rrf: null }
   },
   { code: 'M191', name: 'Wait for Chamber Temp', category: 'Temperature',
     supportedBy: ['marlin', 'klipper', 'rrf'],
@@ -2209,7 +2209,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M191 S50 ; Set chamber to 50°C and wait\nM191 R45 ; Wait for chamber to reach exactly 45°C',
     template: 'M191 S__',
-    firmware: { bambu: null, klipper: 'Requires [heater_generic chamber] or similar in printer.cfg.', marlin: 'Requires TEMP_SENSOR_CHAMBER.', reprap: null }
+    firmware: { bambu: null, klipper: 'Requires [heater_generic chamber] or similar in printer.cfg.', marlin: 'Requires TEMP_SENSOR_CHAMBER.', rrf: null }
   },
 
   //\u2500\u2500 Extrusion \u2500\u2500
@@ -2218,14 +2218,14 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M82 ; Use absolute extrusion\nG92 E0 ; Reset E counter to zero\nG1 X10 E0.5 ; Extrude 0.5mm total\nG1 X20 E1.0 ; Extrude 0.5mm more (1.0 - 0.5 = 0.5mm for this move)\nG1 X30 E1.5 ; Extrude 0.5mm more (1.5 - 1.0 = 0.5mm for this move)',
     template: 'M82',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: 'In RepRapFirmware, M82 overrides G90/G91 for the extruder axis specifically.' }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: 'In RepRapFirmware, M82 overrides G90/G91 for the extruder axis specifically.' }
   },
   { code: 'M83', name: 'Relative Extrusion', category: 'Extrusion',
     description: 'Set the extruder to relative mode. Each E value is the amount of filament to push for THAT move only. Example: E0.5 means "push 0.5mm of filament during this move". No need to track running totals.',
     params: [],
     example: 'M83 ; Use relative extrusion\nG1 X10 E0.5 ; Push 0.5mm of filament\nG1 X20 E0.5 ; Push another 0.5mm\nG1 E-1.0 F2400 ; Retract 1mm (negative = pull back)',
     template: 'M83',
-    firmware: { bambu: null, klipper: 'Klipper recommends relative extrusion for better pressure advance behavior.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Klipper recommends relative extrusion for better pressure advance behavior.', marlin: null, rrf: null }
   },
 
   // \u2500\u2500 Print Control \u2500\u2500
@@ -2236,21 +2236,21 @@ const GCODE_REFERENCE = [
     ],
     example: '; Pause to insert a magnet:\nM0 ; Pause \u2014 press button on LCD to resume\n; Pause with 60 second timeout:\nM0 S60 ; Auto-resume after 60 seconds if no button press',
     template: 'M0',
-    firmware: { bambu: 'Not recommended for Bambu Lab \u2014 use M400 U1 instead.', klipper: 'M0 is supported but PAUSE macro is preferred.', marlin: 'Requires LCD or host connection to resume.', reprap: null }
+    firmware: { bambu: 'Not recommended for Bambu Lab \u2014 use M400 U1 instead.', klipper: 'M0 is supported but PAUSE macro is preferred.', marlin: 'Requires LCD or host connection to resume.', rrf: null }
   },
   { code: 'M25', name: 'Pause SD Print', category: 'Print Control', supportedBy: ['marlin'],
     description: 'Pause a print that is running from the SD card or USB drive. Has no effect on prints streamed from a host computer (OctoPrint, etc.).',
     params: [],
     example: 'M25 ; Pause the SD card print',
     template: 'M25',
-    firmware: { bambu: null, klipper: 'Not commonly used in Klipper \u2014 use PAUSE macro instead.', marlin: 'Only works for SD prints. For host prints, use M0 or M600.', reprap: null }
+    firmware: { bambu: null, klipper: 'Not commonly used in Klipper \u2014 use PAUSE macro instead.', marlin: 'Only works for SD prints. For host prints, use M0 or M600.', rrf: null }
   },
   { code: 'M226', name: 'Wait for Pin / Pause', category: 'Print Control', supportedBy: ['rrf', 'marlin'],
     description: 'In RepRapFirmware, pauses the print (like pressing Pause in the web interface). In Marlin, waits for a specific pin to change state (different behavior!).',
     params: [],
     example: '; RepRapFirmware: Pause for manual intervention\nM226 ; Pauses print, runs pause.g macro',
     template: 'M226',
-    firmware: { bambu: 'Not supported on Bambu Lab.', klipper: 'Not supported in Klipper \u2014 use PAUSE macro.', marlin: 'In Marlin, M226 waits for a pin state, not a pause command.', reprap: 'Primary pause command in RepRapFirmware. Runs the pause.g macro.' }
+    firmware: { bambu: 'Not supported on Bambu Lab.', klipper: 'Not supported in Klipper \u2014 use PAUSE macro.', marlin: 'In Marlin, M226 waits for a pin state, not a pause command.', rrf: 'Primary pause command in RepRapFirmware. Runs the pause.g macro.' }
   },
   { code: 'M600', name: 'Filament Change', category: 'Print Control',
     description: 'Initiate a filament change sequence. The printer will: 1) retract filament, 2) move the nozzle out of the way, 3) wait for you to swap filament, 4) prime the new filament, 5) resume printing.',
@@ -2263,28 +2263,28 @@ const GCODE_REFERENCE = [
     ],
     example: '; Basic filament change (uses firmware defaults):\nM600 ; Retract, park, wait for user, reload, resume\n; Filament change with custom park position:\nM600 X10 Y10 Z5 ; Park at front-left corner, lift 5mm\n; With custom retract and load lengths:\nM600 E4 L80 ; Retract 4mm, load 80mm of new filament',
     template: 'M600',
-    firmware: { bambu: 'Supported but M1020 is preferred for AMS filament changes.', klipper: 'Must be defined as a [gcode_macro M600] in printer.cfg.', marlin: 'Requires ADVANCED_PAUSE_FEATURE enabled in Configuration_adv.h.', reprap: 'Runs the filament-change.g macro file.' }
+    firmware: { bambu: 'Supported but M1020 is preferred for AMS filament changes.', klipper: 'Must be defined as a [gcode_macro M600] in printer.cfg.', marlin: 'Requires ADVANCED_PAUSE_FEATURE enabled in Configuration_adv.h.', rrf: 'Runs the filament-change.g macro file.' }
   },
   { code: 'M400', name: 'Wait for Moves to Finish', category: 'Print Control',
     description: 'Wait until all buffered movement commands have finished executing. The printer buffers ahead for smooth motion \u2014 M400 forces it to fully catch up. Use before pauses or temperature changes.',
     params: [],
     example: '; Ensure nozzle is in position before pausing:\nG1 X50 Y50 F3000 ; Move to center\nM400 ; Wait for move to actually complete\nM0 ; Now pause (nozzle is definitely at 50,50)',
     template: 'M400',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M400 U1', name: 'Bambu Lab Pause', category: 'Print Control', supportedBy: ['bambu'],
     description: 'Bambu Lab-specific pause. Shows a pop-up dialog on the touchscreen with an audio alert. This is the recommended pause method for all Bambu Lab printers (X1, P1, A1 series).',
     params: [],
     example: '; Pause for insert placement on Bambu Lab:\nG91 ; Relative mode\nG1 Z5 F600 ; Lift nozzle 5mm\nG90 ; Absolute mode\nG1 X5 Y5 F6000 ; Move to front corner\nM400 U1 ; Show pause dialog on touchscreen',
     template: 'M400 U1',
-    firmware: { bambu: 'Recommended pause command for all Bambu Lab printers.', klipper: 'Not supported \u2014 use PAUSE macro instead.', marlin: 'Not supported \u2014 use M0 or M600.', reprap: 'Not supported \u2014 use M226.' }
+    firmware: { bambu: 'Recommended pause command for all Bambu Lab printers.', klipper: 'Not supported \u2014 use PAUSE macro instead.', marlin: 'Not supported \u2014 use M0 or M600.', rrf: 'Not supported \u2014 use M226.' }
   },
   { code: 'PAUSE', name: 'Klipper Pause Macro', category: 'Print Control', supportedBy: ['klipper'],
     description: 'Klipper-specific pause macro. Behavior (park position, retraction amount, speed) is defined in your printer.cfg. Much more customizable than M0.',
     params: [],
     example: '; Simple Klipper pause:\nPAUSE ; Runs your configured pause sequence\n; To resume, use RESUME command or UI button',
     template: 'PAUSE',
-    firmware: { bambu: 'Not supported \u2014 use M400 U1.', klipper: 'Requires [pause_resume] in printer.cfg. Customize with gcode_macro.', marlin: 'Not supported \u2014 use M0 or M600.', reprap: 'Not supported \u2014 use M226.' }
+    firmware: { bambu: 'Not supported \u2014 use M400 U1.', klipper: 'Requires [pause_resume] in printer.cfg. Customize with gcode_macro.', marlin: 'Not supported \u2014 use M0 or M600.', rrf: 'Not supported \u2014 use M226.' }
   },
 
   // \u2500\u2500 Calibration & Leveling \u2500\u2500
@@ -2293,7 +2293,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: '; Typical bed leveling sequence:\nG28 ; Home all axes first (required!)\nG29 ; Probe the bed and create mesh\n; The mesh is now active \u2014 Z will auto-adjust during printing',
     template: 'G28\nG29',
-    firmware: { bambu: 'Bambu Lab printers auto-level before each print. Manual G29 is not typically needed.', klipper: 'Use BED_MESH_CALIBRATE instead. G29 is not a native Klipper command.', marlin: 'Requires a probe (BLTouch, inductive, etc.) and AUTO_BED_LEVELING enabled.', reprap: 'Runs the bed.g macro to probe the bed.' }
+    firmware: { bambu: 'Bambu Lab printers auto-level before each print. Manual G29 is not typically needed.', klipper: 'Use BED_MESH_CALIBRATE instead. G29 is not a native Klipper command.', marlin: 'Requires a probe (BLTouch, inductive, etc.) and AUTO_BED_LEVELING enabled.', rrf: 'Runs the bed.g macro to probe the bed.' }
   },
   { code: 'M48', name: 'Probe Repeatability Test', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Test your Z-probe accuracy by probing the same spot multiple times. Reports the standard deviation \u2014 lower is better. A good probe should be under 0.01mm.',
@@ -2302,28 +2302,28 @@ const GCODE_REFERENCE = [
     ],
     example: '; Test probe accuracy with 10 samples:\nG28 ; Home first\nM48 P10 ; Probe 10 times, report std deviation\n; Good result: StdDev < 0.01mm\n; Bad result: StdDev > 0.03mm (probe needs adjustment)',
     template: 'M48 P10',
-    firmware: { bambu: null, klipper: 'Use PROBE_ACCURACY command instead.', marlin: 'Requires Z_MIN_PROBE_REPEATABILITY_TEST enabled.', reprap: null }
+    firmware: { bambu: null, klipper: 'Use PROBE_ACCURACY command instead.', marlin: 'Requires Z_MIN_PROBE_REPEATABILITY_TEST enabled.', rrf: null }
   },
   { code: 'M500', name: 'Save Settings to EEPROM', category: 'Calibration & Leveling',
     description: 'Save current settings (steps/mm, PID values, Z-offset, acceleration, etc.) to permanent memory. Settings survive power cycles. Use after calibration so you don\'t have to recalibrate every time.',
     params: [],
     example: '; After PID tuning, save the results:\nM303 S200 E0 C8 ; Run PID autotune\nM301 P22.2 I1.08 D114.0 ; Apply the values\nM500 ; Save to EEPROM (survives power off)',
     template: 'M500',
-    firmware: { bambu: null, klipper: 'Klipper uses SAVE_CONFIG instead of M500.', marlin: 'Requires EEPROM_SETTINGS enabled in Configuration.h.', reprap: 'Saves to config-override.g.' }
+    firmware: { bambu: null, klipper: 'Klipper uses SAVE_CONFIG instead of M500.', marlin: 'Requires EEPROM_SETTINGS enabled in Configuration.h.', rrf: 'Saves to config-override.g.' }
   },
   { code: 'M501', name: 'Load Settings from EEPROM', category: 'Calibration & Leveling',
     description: 'Load previously saved settings from EEPROM, overriding anything changed since boot. Useful to undo accidental changes without restarting.',
     params: [],
     example: '; Oops, changed acceleration wrong \u2014 reload saved settings:\nM501 ; Restore all saved values from EEPROM',
     template: 'M501',
-    firmware: { bambu: null, klipper: 'Not applicable \u2014 Klipper reads printer.cfg at startup.', marlin: null, reprap: 'Runs config-override.g.' }
+    firmware: { bambu: null, klipper: 'Not applicable \u2014 Klipper reads printer.cfg at startup.', marlin: null, rrf: 'Runs config-override.g.' }
   },
   { code: 'M503', name: 'Report Settings', category: 'Calibration & Leveling',
     description: 'Print all current firmware settings to the serial console. Handy for checking your steps/mm, PID values, max speeds, and other config without opening firmware files.',
     params: [],
     example: 'M503 ; Dump all settings to console\n; Look for lines like:\n;   M92 X80 Y80 Z400 E93 (steps/mm)\n;   M301 P22.2 I1.08 D114 (PID values)',
     template: 'M503',
-    firmware: { bambu: null, klipper: 'Not applicable \u2014 settings are in printer.cfg.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Not applicable \u2014 settings are in printer.cfg.', marlin: null, rrf: null }
   },
   { code: 'G30', name: 'Single Z-Probe', category: 'Calibration & Leveling', supportedBy: ['marlin', 'klipper', 'rrf'],
     description: 'Probe a single point to measure Z height. Reports the Z value where the probe triggers. Useful for checking individual bed spots or setting Z offset.',
@@ -2333,7 +2333,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Probe the center of a 220mm bed:\nG28 ; Home first\nG30 X110 Y110 ; Probe center and report Z height\n; Probe current position:\nG30 ; Probe right where the nozzle is now',
     template: 'G30 X110 Y110',
-    firmware: { bambu: null, klipper: 'Use PROBE command instead. G30 is not a native Klipper command.', marlin: 'Requires a Z probe configured (BLTouch, inductive, etc.).', reprap: 'Fully supported. Can also be used in bed.g for manual mesh probing.' }
+    firmware: { bambu: null, klipper: 'Use PROBE command instead. G30 is not a native Klipper command.', marlin: 'Requires a Z probe configured (BLTouch, inductive, etc.).', rrf: 'Fully supported. Can also be used in bed.g for manual mesh probing.' }
   },
   { code: 'G33', name: 'Delta Auto Calibration', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Calibrate delta printer geometry by probing multiple points. Adjusts endstop offsets, delta radius, and tower angles automatically. Only relevant for delta-style printers (not cartesian or CoreXY).',
@@ -2343,7 +2343,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Run delta calibration with medium precision:\nG28 ; Home first\nG33 C5 V1 ; Calibrate with precision 5, show summary\n; Quick calibration:\nG33 C1 ; Fastest, fewest probe points',
     template: 'G33 C5 V1',
-    firmware: { bambu: null, klipper: 'Use DELTA_CALIBRATE command instead.', marlin: 'Requires DELTA_AUTO_CALIBRATION enabled in Configuration.h. Delta printers only.', reprap: null }
+    firmware: { bambu: null, klipper: 'Use DELTA_CALIBRATE command instead.', marlin: 'Requires DELTA_AUTO_CALIBRATION enabled in Configuration.h. Delta printers only.', rrf: null }
   },
   { code: 'G34', name: 'Z Stepper Alignment', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Automatically align multiple Z steppers by probing near each Z motor and adjusting until they match. For printers with 2 or more independent Z motors (dual Z, triple Z). Eliminates bed tilt caused by misaligned Z screws.',
@@ -2354,7 +2354,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Align dual Z steppers:\nG28 ; Home first\nG34 I5 T0.01 ; Up to 5 iterations, target 0.01mm accuracy\n; Quick alignment with defaults:\nG34',
     template: 'G34',
-    firmware: { bambu: null, klipper: 'Use Z_TILT_ADJUST command instead.', marlin: 'Requires Z_STEPPER_AUTO_ALIGN enabled. Needs 2+ independent Z motors.', reprap: null }
+    firmware: { bambu: null, klipper: 'Use Z_TILT_ADJUST command instead.', marlin: 'Requires Z_STEPPER_AUTO_ALIGN enabled. Needs 2+ independent Z motors.', rrf: null }
   },
   { code: 'G35', name: 'Tramming Assistant', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Probe bed screw locations and report how much to turn each adjustment knob. Tells you exactly how far and which direction to turn each screw (e.g. "front-left: 1.5 turns clockwise"). Much easier than manual paper-test tramming.',
@@ -2363,7 +2363,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Tram the bed with M3 adjustment screws:\nG28 ; Home first\nG35 S2 ; Probe screw locations, report adjustments\n; Follow the on-screen instructions to turn each knob',
     template: 'G35 S2',
-    firmware: { bambu: null, klipper: 'Use SCREWS_TILT_CALCULATE command instead.', marlin: 'Requires ASSISTED_TRAMMING enabled and screw positions defined in Configuration.h.', reprap: null }
+    firmware: { bambu: null, klipper: 'Use SCREWS_TILT_CALCULATE command instead.', marlin: 'Requires ASSISTED_TRAMMING enabled and screw positions defined in Configuration.h.', rrf: null }
   },
   { code: 'G38.2', name: 'Probe Toward Target', category: 'Calibration & Leveling', supportedBy: ['marlin', 'klipper'],
     description: 'Move toward a target position until the probe triggers (makes contact). Stops immediately on contact and reports the exact position. Errors if the target is reached without triggering. CNC-style probing for tool setting and workpiece measurement.',
@@ -2375,7 +2375,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Probe downward toward the bed:\nG38.2 Z0 F60 ; Move Z down until probe triggers\n; Probe toward a workpiece in X:\nG38.2 X50 F120 ; Move toward X50 until contact',
     template: 'G38.2 Z0 F60',
-    firmware: { bambu: null, klipper: 'Supported via the probe pin configuration.', marlin: 'Requires G38_PROBE_TARGET enabled in Configuration_adv.h.', reprap: null }
+    firmware: { bambu: null, klipper: 'Supported via the probe pin configuration.', marlin: 'Requires G38_PROBE_TARGET enabled in Configuration_adv.h.', rrf: null }
   },
   { code: 'G38.3', name: 'Probe Toward (No Error)', category: 'Calibration & Leveling', supportedBy: ['marlin', 'klipper'],
     description: 'Same as G38.2 \u2014 move toward target until probe triggers \u2014 but does NOT error if the probe never triggers before reaching the target position. Useful for optional probing or scanning where contact is not guaranteed.',
@@ -2387,7 +2387,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Probe downward, no error if nothing is hit:\nG38.3 Z0 F60 ; Move Z down, stop on contact or at Z0\n; Use in a scanning loop where contact is optional:\nG38.3 X100 F120',
     template: 'G38.3 Z0 F60',
-    firmware: { bambu: null, klipper: 'Supported via the probe pin configuration.', marlin: 'Requires G38_PROBE_TARGET enabled in Configuration_adv.h.', reprap: null }
+    firmware: { bambu: null, klipper: 'Supported via the probe pin configuration.', marlin: 'Requires G38_PROBE_TARGET enabled in Configuration_adv.h.', rrf: null }
   },
   { code: 'G38.4', name: 'Probe Away from Target', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Move away from the target position until the probe releases (loses contact). Errors if the probe does not release before reaching the target. Used for finding exact edges by backing off after initial contact.',
@@ -2399,7 +2399,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; After G38.2 contact, back off to find exact edge:\nG38.2 Z0 F60 ; Probe down until contact\nG38.4 Z10 F30 ; Back off slowly until probe releases',
     template: 'G38.4 Z10 F30',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires G38_PROBE_TARGET and G38_PROBE_AWAY enabled.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires G38_PROBE_TARGET and G38_PROBE_AWAY enabled.', rrf: null }
   },
   { code: 'G38.5', name: 'Probe Away (No Error)', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Same as G38.4 \u2014 move away from target until probe releases \u2014 but does NOT error if the probe never releases before reaching the target. Silent failure version for scripted probing sequences.',
@@ -2411,7 +2411,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Back off without erroring if probe stays triggered:\nG38.5 Z10 F30 ; Move up, stop when probe releases or at Z10',
     template: 'G38.5 Z10 F30',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires G38_PROBE_TARGET and G38_PROBE_AWAY enabled.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires G38_PROBE_TARGET and G38_PROBE_AWAY enabled.', rrf: null }
   },
   { code: 'M290', name: 'Babystepping', category: 'Calibration & Leveling', supportedBy: ['marlin', 'klipper'],
     description: 'Make tiny Z adjustments during printing without pausing. Positive values move the nozzle up (away from bed), negative values move it down (closer to bed). Typical adjustments are 0.01\u20130.1mm. Great for fine-tuning first layer squish in real time.',
@@ -2421,7 +2421,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Bring nozzle 0.05mm closer to bed (better squish):\nM290 Z-0.05 ; Babystep down 0.05mm\n; Move nozzle up slightly (less squish):\nM290 Z0.02 ; Babystep up 0.02mm\n; Save the adjustment permanently (Marlin):\nM290 Z-0.05 P1',
     template: 'M290 Z-0.05',
-    firmware: { bambu: null, klipper: 'Use SET_GCODE_OFFSET Z_ADJUST=value MOVE=1 instead of M290.', marlin: 'Requires BABYSTEPPING enabled in Configuration_adv.h.', reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_GCODE_OFFSET Z_ADJUST=value MOVE=1 instead of M290.', marlin: 'Requires BABYSTEPPING enabled in Configuration_adv.h.', rrf: null }
   },
   { code: 'M420', name: 'Bed Leveling State', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Turn bed leveling compensation on or off, or set the fade height. Fade gradually reduces the leveling correction as Z increases \u2014 at the fade height, correction becomes zero. Typical fade height is 10mm. Requires mesh data from a previous G29.',
@@ -2431,7 +2431,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Enable leveling with 10mm fade:\nM420 S1 Z10 ; Turn on mesh compensation, fade over 10mm\n; Disable leveling:\nM420 S0\n; Re-enable saved mesh after G28 (G28 disables leveling):\nG28\nM420 S1 ; Restore mesh without re-probing',
     template: 'M420 S1 Z10',
-    firmware: { bambu: null, klipper: 'Use BED_MESH_PROFILE LOAD=default to reload a saved mesh.', marlin: 'Requires mesh bed leveling data. G28 disables leveling \u2014 use M420 S1 after homing to re-enable.', reprap: null }
+    firmware: { bambu: null, klipper: 'Use BED_MESH_PROFILE LOAD=default to reload a saved mesh.', marlin: 'Requires mesh bed leveling data. G28 disables leveling \u2014 use M420 S1 after homing to re-enable.', rrf: null }
   },
   { code: 'M421', name: 'Set Mesh Point', category: 'Calibration & Leveling', supportedBy: ['marlin'],
     description: 'Manually set or adjust a single point in the bed leveling mesh. Use after G29 to fine-tune specific spots that are consistently off. You can set an absolute Z value or add a relative offset to the existing value.',
@@ -2443,7 +2443,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Set mesh point (2,3) to 0.05mm:\nM421 I2 J3 Z0.05\n; Nudge mesh point (1,1) down by 0.02mm:\nM421 I1 J1 Q-0.02\n; After adjustments, save to EEPROM:\nM500',
     template: 'M421 I2 J3 Z0.05',
-    firmware: { bambu: null, klipper: 'Not directly supported \u2014 edit the mesh via BED_MESH_PROFILE or Mainsail/Fluidd UI.', marlin: 'Requires a valid mesh from G29. Use M420 V to view current mesh values.', reprap: null }
+    firmware: { bambu: null, klipper: 'Not directly supported \u2014 edit the mesh via BED_MESH_PROFILE or Mainsail/Fluidd UI.', marlin: 'Requires a valid mesh from G29. Use M420 V to view current mesh values.', rrf: null }
   },
 
   // \u2500\u2500 Stepper & Motion \u2500\u2500
@@ -2454,7 +2454,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M84 ; Disable all steppers immediately\nM84 S120 ; Auto-disable after 120 seconds of idle',
     template: 'M84',
-    firmware: { bambu: null, klipper: null, marlin: 'Also accessible as M18.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Also accessible as M18.', rrf: null }
   },
   { code: 'M201', name: 'Set Max Acceleration', category: 'Stepper & Motion',
     description: 'Set the maximum allowed acceleration for each axis. Higher = faster direction changes but more vibration/ringing. Units are mm/s\u00b2 (millimeters per second squared).',
@@ -2466,7 +2466,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Reduce acceleration for better print quality:\nM201 X500 Y500 ; Halve XY accel (less ringing)\n; Increase for speed:\nM201 X3000 Y3000 ; Higher accel (faster but may ring)',
     template: 'M201 X1000 Y1000 Z100 E5000',
-    firmware: { bambu: null, klipper: 'Use SET_VELOCITY_LIMIT ACCEL=value instead.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_VELOCITY_LIMIT ACCEL=value instead.', marlin: null, rrf: null }
   },
   { code: 'M203', name: 'Set Max Feedrate', category: 'Stepper & Motion',
     description: 'Set the absolute maximum speed for each axis. The printer will never exceed these speeds even if the G-code requests faster. Units are mm/s (millimeters per second).',
@@ -2478,7 +2478,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Cap speeds for quiet printing:\nM203 X100 Y100 ; Limit to 100mm/s\n; Increase Z speed for faster layer changes:\nM203 Z10 ; Allow Z to move at 10mm/s',
     template: 'M203 X200 Y200 Z5 E50',
-    firmware: { bambu: null, klipper: 'Use SET_VELOCITY_LIMIT VELOCITY=value instead.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_VELOCITY_LIMIT VELOCITY=value instead.', marlin: null, rrf: null }
   },
   { code: 'M204', name: 'Set Default Acceleration', category: 'Stepper & Motion',
     description: 'Set the default acceleration used for different types of moves. Print moves are slower (better quality), travel moves are faster (save time), retract can be fastest.',
@@ -2489,7 +2489,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Slow down printing acceleration for quality:\nM204 P800 T2000 ; Gentle prints, fast travels\n; Speed up for draft prints:\nM204 P2000 T5000 ; Aggressive acceleration',
     template: 'M204 P1000 T2000',
-    firmware: { bambu: null, klipper: 'Use SET_VELOCITY_LIMIT ACCEL=value. Klipper uses a single acceleration value.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_VELOCITY_LIMIT ACCEL=value. Klipper uses a single acceleration value.', marlin: null, rrf: null }
   },
   { code: 'M205', name: 'Set Jerk / Junction Deviation', category: 'Stepper & Motion',
     description: 'Set jerk limits \u2014 the maximum speed the printer can instantly change direction at. Lower values = smoother prints but slower corners. Higher values = faster corners but more vibration.',
@@ -2502,7 +2502,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Reduce jerk for quieter, smoother printing:\nM205 X5 Y5 ; Lower jerk = less vibration\n; Increase for speed (may cause ringing):\nM205 X12 Y12 ; Higher jerk = faster corners',
     template: 'M205 X8 Y8 Z0.4 E5',
-    firmware: { bambu: null, klipper: 'Klipper uses square_corner_velocity in printer.cfg instead of jerk.', marlin: 'J parameter enables Junction Deviation mode (alternative to classic jerk).', reprap: 'RepRapFirmware uses M566 for jerk settings, not M205.' }
+    firmware: { bambu: null, klipper: 'Klipper uses square_corner_velocity in printer.cfg instead of jerk.', marlin: 'J parameter enables Junction Deviation mode (alternative to classic jerk).', rrf: 'RepRapFirmware uses M566 for jerk settings, not M205.' }
   },
   { code: 'M220', name: 'Set Speed Factor', category: 'Stepper & Motion',
     description: 'Override ALL print speeds as a percentage. Like the speed dial on your printer. 100% = normal, 50% = half speed, 200% = double speed. Useful for slowing down tricky sections mid-print.',
@@ -2511,7 +2511,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M220 S50 ; Half speed (50%) \u2014 for tricky overhangs\nM220 S100 ; Back to normal speed\nM220 S150 ; 50% faster than normal',
     template: 'M220 S100',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M221', name: 'Set Flow Rate', category: 'Stepper & Motion',
     description: 'Override the extrusion flow rate as a percentage. Adjusts how much plastic comes out. Useful for fine-tuning: 95% if over-extruding, 105% if under-extruding.',
@@ -2520,7 +2520,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M221 S95 ; Reduce flow to 95% (fixing slight over-extrusion)\nM221 S100 ; Back to normal flow\nM221 S105 ; Increase flow to 105% (filling gaps)',
     template: 'M221 S100',
-    firmware: { bambu: null, klipper: 'Use SET_PRESSURE_ADVANCE for flow tuning instead.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_PRESSURE_ADVANCE for flow tuning instead.', marlin: null, rrf: null }
   },
   { code: 'M206', name: 'Set Home Offset', category: 'Stepper & Motion', supportedBy: ['marlin'],
     description: 'Apply a persistent offset to the home position. After homing, the printer adds these offsets. Most commonly used for Z offset \u2014 if your first layer is too high, M206 Z-0.1 brings it 0.1mm closer. Save with M500.',
@@ -2531,7 +2531,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M206 Z-0.1 ; Move Z home 0.1mm closer to bed\nM206 X0 Y0 Z0 ; Clear all home offsets\nM500 ; Save to EEPROM',
     template: 'M206 Z-0.1',
-    firmware: { bambu: null, klipper: 'Use [homing_override] or SET_GCODE_OFFSET.', marlin: null, reprap: 'Use G10 P0 Z-offset.' }
+    firmware: { bambu: null, klipper: 'Use [homing_override] or SET_GCODE_OFFSET.', marlin: null, rrf: 'Use G10 P0 Z-offset.' }
   },
   { code: 'M211', name: 'Software Endstops', category: 'Stepper & Motion', supportedBy: ['marlin'],
     description: 'Enable or disable software endstop limits. When enabled, the printer won\'t move beyond its defined boundaries. Disable temporarily for maintenance or if you need to move past a limit. Re-enable after!',
@@ -2540,7 +2540,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M211 S0 ; Disable software endstops (allow out-of-bounds moves)\nM211 S1 ; Re-enable software endstops',
     template: 'M211 S1',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M350', name: 'Set Microstepping', category: 'Stepper & Motion', supportedBy: ['marlin', 'rrf'],
     description: 'Set stepper driver microstepping resolution. Common values: 16, 32, 64, 128, 256. Higher values = smoother motion but less torque. Changing this requires recalculating M92 steps/mm.',
@@ -2553,7 +2553,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M350 X16 Y16 Z16 E16 ; Set all axes to 16x microstepping\nM350 X32 Y32 I1 ; 32x microstepping with interpolation on X and Y',
     template: 'M350 X16 Y16 Z16 E16',
-    firmware: { bambu: null, klipper: 'Microstepping is set in printer.cfg under each [stepper] section.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Microstepping is set in printer.cfg under each [stepper] section.', marlin: null, rrf: null }
   },
   { code: 'M906', name: 'Set Motor Current', category: 'Stepper & Motion', supportedBy: ['marlin', 'rrf'],
     description: 'Set stepper motor current in milliamps. Higher current = more torque but more heat. Lower current = quieter and cooler but may skip steps. Typical values: 400-1200mA depending on motor.',
@@ -2566,7 +2566,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M906 X800 Y800 Z800 E600 ; Set typical motor currents\nM906 X1000 Y1000 ; Increase X/Y for faster printing',
     template: 'M906 X800 Y800 Z800 E600',
-    firmware: { bambu: null, klipper: 'Set run_current in printer.cfg under [tmc2209 stepper_x] etc.', marlin: 'Requires TMC driver support.', reprap: null }
+    firmware: { bambu: null, klipper: 'Set run_current in printer.cfg under [tmc2209 stepper_x] etc.', marlin: 'Requires TMC driver support.', rrf: null }
   },
 
   // \u2500\u2500 Filament & Material \u2500\u2500
@@ -2578,7 +2578,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M200 D1.75 ; Enable volumetric mode for 1.75mm filament\nM200 D0 ; Disable volumetric mode (back to linear)',
     template: 'M200 D1.75',
-    firmware: { bambu: null, klipper: 'Not supported \u2014 Klipper handles volumetric in the slicer.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Not supported \u2014 Klipper handles volumetric in the slicer.', marlin: null, rrf: null }
   },
   { code: 'M207', name: 'Set Retract Length', category: 'Filament & Material', supportedBy: ['marlin', 'rrf'],
     description: 'Configure firmware retraction settings used by G10. Set how much filament to pull back, how fast, and how much to lift Z during retraction. Used with firmware retraction (G10/G11).',
@@ -2590,7 +2590,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M207 S1.0 F2700 Z0.2 ; 1mm retract at 45mm/s with 0.2mm Z-lift\nM207 S0.8 F3000 ; Quick 0.8mm retract at 50mm/s',
     template: 'M207 S1.0 F2700 Z0.2',
-    firmware: { bambu: null, klipper: 'Use SET_RETRACTION RETRACT_LENGTH=x RETRACT_SPEED=x.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_RETRACTION RETRACT_LENGTH=x RETRACT_SPEED=x.', marlin: null, rrf: null }
   },
   { code: 'M208', name: 'Set Recover Length', category: 'Filament & Material', supportedBy: ['marlin', 'rrf'],
     description: 'Configure the unretract (recover) settings for G11. The recover length is the retract length (from M207) plus this extra amount. Extra length compensates for oozing during retraction.',
@@ -2600,7 +2600,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M208 S0 F2700 ; No extra recover length, recover at 45mm/s\nM208 S0.1 F2400 ; Add 0.1mm extra on recover',
     template: 'M208 S0 F2700',
-    firmware: { bambu: null, klipper: 'Use SET_RETRACTION UNRETRACT_EXTRA_LENGTH=x UNRETRACT_SPEED=x.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use SET_RETRACTION UNRETRACT_EXTRA_LENGTH=x UNRETRACT_SPEED=x.', marlin: null, rrf: null }
   },
   { code: 'M412', name: 'Filament Runout', category: 'Filament & Material', supportedBy: ['marlin'],
     description: 'Enable or disable the filament runout sensor. When enabled and filament runs out, the printer automatically pauses so you can load new filament. Requires a runout sensor wired to the board.',
@@ -2609,7 +2609,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M412 S1 ; Enable filament runout detection\nM412 S0 ; Disable runout detection',
     template: 'M412 S1',
-    firmware: { bambu: null, klipper: 'Configure [filament_switch_sensor] in printer.cfg.', marlin: 'Requires FILAMENT_RUNOUT_SENSOR.', reprap: null }
+    firmware: { bambu: null, klipper: 'Configure [filament_switch_sensor] in printer.cfg.', marlin: 'Requires FILAMENT_RUNOUT_SENSOR.', rrf: null }
   },
   { code: 'M702', name: 'Unload Filament', category: 'Filament & Material', supportedBy: ['marlin'],
     description: 'Automatically unload filament from the extruder. Heats the nozzle if needed, then retracts filament. Reverse of loading filament.',
@@ -2619,7 +2619,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M702 ; Unload filament from current extruder\nM702 T0 U100 ; Unload 100mm from extruder 0',
     template: 'M702',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires FILAMENT_LOAD_UNLOAD_GCODES.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires FILAMENT_LOAD_UNLOAD_GCODES.', rrf: null }
   },
   { code: 'M1020', name: 'Bambu AMS Filament Change', category: 'Filament & Material', supportedBy: ['bambu'],
     description: 'Bambu Lab-specific command to switch which filament the AMS (Automatic Material System) feeds. The AMS has 4 slots numbered 0-3. Plays an audio notification when changing.',
@@ -2628,14 +2628,14 @@ const GCODE_REFERENCE = [
     ],
     example: '; Switch to second AMS slot (red filament):\nM1020 S1 ; Load from AMS slot 2\n; Switch back to first slot (white filament):\nM1020 S0 ; Load from AMS slot 1',
     template: 'M1020 S0',
-    firmware: { bambu: 'Primary AMS filament change command. Slots: S0=slot 1, S1=slot 2, S2=slot 3, S3=slot 4.', klipper: 'Not supported \u2014 Bambu Lab specific.', marlin: 'Not supported \u2014 Bambu Lab specific.', reprap: 'Not supported \u2014 Bambu Lab specific.' }
+    firmware: { bambu: 'Primary AMS filament change command. Slots: S0=slot 1, S1=slot 2, S2=slot 3, S3=slot 4.', klipper: 'Not supported \u2014 Bambu Lab specific.', marlin: 'Not supported \u2014 Bambu Lab specific.', rrf: 'Not supported \u2014 Bambu Lab specific.' }
   },
   { code: 'T0', name: 'Select Extruder', category: 'Filament & Material',
     description: 'Select which extruder to use on multi-extruder printers. T0 = first extruder, T1 = second, T2 = third, etc. Used for dual-color or multi-material printing.',
     params: [],
     example: '; Switch between extruders for dual-color print:\nT0 ; Use first extruder (e.g., white PLA)\nG1 X50 Y50 E10 ; Print with extruder 0\nT1 ; Switch to second extruder (e.g., black PLA)\nG1 X60 Y50 E10 ; Print with extruder 1',
     template: 'T0',
-    firmware: { bambu: 'Bambu Lab uses T commands internally with AMS.', klipper: 'Requires [extruder] and [extruder1] etc. in printer.cfg.', marlin: 'Requires EXTRUDERS > 1 in Configuration.h.', reprap: 'Runs the tool-change macro (tpre0.g, tpost0.g, tfree0.g).' }
+    firmware: { bambu: 'Bambu Lab uses T commands internally with AMS.', klipper: 'Requires [extruder] and [extruder1] etc. in printer.cfg.', marlin: 'Requires EXTRUDERS > 1 in Configuration.h.', rrf: 'Runs the tool-change macro (tpre0.g, tpost0.g, tfree0.g).' }
   },
 
   // \u2500\u2500 Display & Communication \u2500\u2500
@@ -2646,7 +2646,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M117 Printing base layers ; Show status\nM117 Insert magnet NOW! ; Show reminder\nM117 ; Clear the message (empty)',
     template: 'M117 Your message here',
-    firmware: { bambu: 'May not display on Bambu Lab touchscreen.', klipper: 'Requires [display] in printer.cfg. Also supports SET_DISPLAY_TEXT.', marlin: null, reprap: 'Displays on PanelDue or web interface.' }
+    firmware: { bambu: 'May not display on Bambu Lab touchscreen.', klipper: 'Requires [display] in printer.cfg. Also supports SET_DISPLAY_TEXT.', marlin: null, rrf: 'Displays on PanelDue or web interface.' }
   },
   { code: 'M118', name: 'Serial Message', category: 'Display & Communication',
     description: 'Send a text message to the connected host software (OctoPrint, Mainsail, Pronterface, etc.). Useful for logging, triggering plugins, or debugging G-code scripts.',
@@ -2655,7 +2655,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M118 Starting layer 50 ; Log message to host\nM118 Filament change needed ; Alert the host software',
     template: 'M118 Message here',
-    firmware: { bambu: null, klipper: 'Use RESPOND MSG="text" for Klipper host messaging.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Use RESPOND MSG="text" for Klipper host messaging.', marlin: null, rrf: null }
   },
   { code: 'M73', name: 'Set Print Progress', category: 'Display & Communication',
     description: 'Tell the printer how far along the print is (percentage) and estimated time remaining. Slicers usually insert these automatically. The printer displays this info on the LCD.',
@@ -2665,7 +2665,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M73 P0 R120 ; 0% done, about 2 hours remaining\nM73 P50 R60 ; 50% done, about 1 hour left\nM73 P100 R0 ; 100% complete',
     template: 'M73 P__ R__',
-    firmware: { bambu: 'Bambu Lab uses this to display progress on the touchscreen.', klipper: 'Supported with [display] and SET_DISPLAY_TEXT.', marlin: 'Requires SET_PROGRESS_MANUALLY enabled.', reprap: null }
+    firmware: { bambu: 'Bambu Lab uses this to display progress on the touchscreen.', klipper: 'Supported with [display] and SET_DISPLAY_TEXT.', marlin: 'Requires SET_PROGRESS_MANUALLY enabled.', rrf: null }
   },
 
   // \u2500\u2500 PID & Advanced \u2500\u2500
@@ -2678,7 +2678,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Tune hotend PID at 200\u00b0C:\nM303 S200 E0 C8 ; 8 cycles at 200\u00b0C\n; Printer will output values like: Kp=22.2 Ki=1.08 Kd=114.0\n; Apply them: M301 P22.2 I1.08 D114.0\n; Save: M500\n\n; Tune bed PID at 60\u00b0C:\nM303 S60 E-1 C8 ; E-1 = bed heater',
     template: 'M303 S200 E0 C8',
-    firmware: { bambu: 'Bambu Lab printers have factory-tuned PID. Manual tuning is not recommended.', klipper: 'Use PID_CALIBRATE HEATER=extruder TARGET=200 instead.', marlin: 'After tuning, apply values with M301 (hotend) or M304 (bed), then M500 to save.', reprap: 'Use M303 H1 S200 for the hotend heater.' }
+    firmware: { bambu: 'Bambu Lab printers have factory-tuned PID. Manual tuning is not recommended.', klipper: 'Use PID_CALIBRATE HEATER=extruder TARGET=200 instead.', marlin: 'After tuning, apply values with M301 (hotend) or M304 (bed), then M500 to save.', rrf: 'Use M303 H1 S200 for the hotend heater.' }
   },
   { code: 'M301', name: 'Set Hotend PID', category: 'PID & Advanced',
     description: 'Set the PID control parameters for the hotend heater. These values determine how accurately the nozzle holds temperature. Get values from M303 autotune. Save with M500.',
@@ -2689,7 +2689,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Apply PID values from autotune:\nM301 P22.2 I1.08 D114.0\nM500 ; Save to EEPROM so they survive reboot',
     template: 'M301 P__ I__ D__',
-    firmware: { bambu: 'Not user-configurable on Bambu Lab.', klipper: 'PID values are set in printer.cfg under [extruder] section.', marlin: 'Save to EEPROM with M500 after setting.', reprap: 'Use M307 for heater model tuning instead.' }
+    firmware: { bambu: 'Not user-configurable on Bambu Lab.', klipper: 'PID values are set in printer.cfg under [extruder] section.', marlin: 'Save to EEPROM with M500 after setting.', rrf: 'Use M307 for heater model tuning instead.' }
   },
   { code: 'M304', name: 'Set Bed PID', category: 'PID & Advanced',
     description: 'Set PID parameters for the heated bed. Same concept as M301 but for the bed heater. Bed PID values are typically very different from hotend values because beds are much larger and slower.',
@@ -2700,7 +2700,7 @@ const GCODE_REFERENCE = [
     ],
     example: '; Apply bed PID values from M303 autotune:\nM304 P70.3 I1.6 D350.0\nM500 ; Save to EEPROM',
     template: 'M304 P__ I__ D__',
-    firmware: { bambu: 'Not user-configurable on Bambu Lab.', klipper: 'PID values are set in printer.cfg under [heater_bed] section.', marlin: null, reprap: 'Use M307 for heater model tuning instead.' }
+    firmware: { bambu: 'Not user-configurable on Bambu Lab.', klipper: 'PID values are set in printer.cfg under [heater_bed] section.', marlin: null, rrf: 'Use M307 for heater model tuning instead.' }
   },
 
   // ── System & Info ──
@@ -2714,7 +2714,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M17 ; Enable all steppers\nM17 X Y ; Enable only X and Y steppers',
     template: 'M17',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M80', name: 'ATX Power On', category: 'System & Info',
     supportedBy: ['marlin', 'rrf'],
@@ -2722,7 +2722,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M80 ; Turn on ATX power supply',
     template: 'M80',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires PSU_CONTROL.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires PSU_CONTROL.', rrf: null }
   },
   { code: 'M81', name: 'ATX Power Off', category: 'System & Info',
     supportedBy: ['marlin', 'rrf'],
@@ -2730,7 +2730,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M81 ; Turn off ATX power supply',
     template: 'M81',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M85', name: 'Inactivity Shutdown', category: 'System & Info',
     supportedBy: ['marlin', 'rrf'],
@@ -2740,7 +2740,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M85 S120 ; Shut down after 2 minutes of inactivity\nM85 S0 ; Disable inactivity timeout',
     template: 'M85 S__',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M92', name: 'Set Steps Per Unit', category: 'System & Info',
     supportedBy: ['marlin', 'rrf'],
@@ -2753,35 +2753,35 @@ const GCODE_REFERENCE = [
     ],
     example: 'M92 X80 Y80 Z400 E93 ; Set steps/mm for all axes\nM500 ; Save to EEPROM',
     template: 'M92 X__ Y__ Z__ E__',
-    firmware: { bambu: null, klipper: 'Steps are set in printer.cfg under [stepper_x] rotation_distance.', marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: 'Steps are set in printer.cfg under [stepper_x] rotation_distance.', marlin: null, rrf: null }
   },
   { code: 'M112', name: 'Emergency Stop', category: 'System & Info',
     description: 'Immediately halt everything. All heaters off, all motors off, all movement stopped. This is the panic button. The printer will need to be reset/restarted after M112.',
     params: [],
     example: 'M112 ; EMERGENCY STOP — halts everything immediately',
     template: 'M112',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M114', name: 'Get Current Position', category: 'System & Info',
     description: 'Report the current position of all axes. Response looks like "X:100.00 Y:50.00 Z:5.20 E:150.30". Useful for debugging position issues.',
     params: [],
     example: 'M114 ; Report current position\n; Response: X:100.00 Y:50.00 Z:5.20 E:150.30',
     template: 'M114',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M115', name: 'Firmware Info', category: 'System & Info',
     description: 'Report firmware name, version, and capabilities. Response includes machine UUID and supported features. Useful for identifying what firmware a printer runs.',
     params: [],
     example: 'M115 ; Report firmware info\n; Response: FIRMWARE_NAME:Marlin ...',
     template: 'M115',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M119', name: 'Endstop Status', category: 'System & Info',
     description: 'Report the current state of all endstop switches. Shows "TRIGGERED" or "open" for each. Essential for diagnosing homing problems — if an endstop shows triggered when it shouldn\'t be (or vice versa), check wiring.',
     params: [],
     example: 'M119 ; Report endstop status\n; Response: x_min: open, y_min: open, z_min: TRIGGERED',
     template: 'M119',
-    firmware: { bambu: null, klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: null, rrf: null }
   },
   { code: 'M155', name: 'Auto-Report Temperatures', category: 'System & Info',
     supportedBy: ['marlin'],
@@ -2791,7 +2791,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M155 S2 ; Report temperatures every 2 seconds\nM155 S0 ; Disable auto-reporting',
     template: 'M155 S__',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires AUTO_REPORT_TEMPERATURES.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires AUTO_REPORT_TEMPERATURES.', rrf: null }
   },
 
   // ── Hardware & Misc ──
@@ -2805,7 +2805,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M42 P4 S255 ; Set pin 4 HIGH\nM42 P4 S0 ; Set pin 4 LOW\nM42 P4 S128 ; Set pin 4 to 50% PWM',
     template: 'M42 P__ S__',
-    firmware: { bambu: null, klipper: null, marlin: 'Pin must not be in use by another feature.', reprap: 'Use M42 P(pin) S(value).' }
+    firmware: { bambu: null, klipper: null, marlin: 'Pin must not be in use by another feature.', rrf: 'Use M42 P(pin) S(value).' }
   },
   { code: 'M125', name: 'Park Head', category: 'Hardware & Misc',
     supportedBy: ['marlin'],
@@ -2819,7 +2819,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M125 L2 X10 Y10 Z5 ; Park head with 2mm retract and 5mm Z lift',
     template: 'M125 L__ X__ Y__ Z__',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires PARK_HEAD_ON_PAUSE.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires PARK_HEAD_ON_PAUSE.', rrf: null }
   },
   { code: 'M280', name: 'Set Servo Position', category: 'Hardware & Misc',
     supportedBy: ['marlin', 'rrf'],
@@ -2830,7 +2830,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M280 P0 S10 ; Deploy probe (move servo 0 to 10°)\nM280 P0 S90 ; Stow probe (move servo 0 to 90°)\nM280 P0 S-1 ; Detach servo to save power',
     template: 'M280 P__ S__',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires NUM_SERVOS configured.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires NUM_SERVOS configured.', rrf: null }
   },
   { code: 'M355', name: 'Case Light', category: 'Hardware & Misc',
     supportedBy: ['marlin'],
@@ -2841,7 +2841,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M355 S1 ; Turn case light on\nM355 S1 P128 ; Turn on at 50% brightness\nM355 S0 ; Turn case light off',
     template: 'M355 S__ P__',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires CASE_LIGHT_ENABLE.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires CASE_LIGHT_ENABLE.', rrf: null }
   },
   { code: 'M911', name: 'Power Loss Recovery', category: 'Hardware & Misc',
     supportedBy: ['marlin'],
@@ -2851,7 +2851,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M911 ; Enable/check power loss recovery\nM911 S1.8 ; Set voltage threshold',
     template: 'M911',
-    firmware: { bambu: null, klipper: null, marlin: 'Requires POWER_LOSS_RECOVERY.', reprap: null }
+    firmware: { bambu: null, klipper: null, marlin: 'Requires POWER_LOSS_RECOVERY.', rrf: null }
   },
 
   // ── Klipper Extended ──
@@ -2862,7 +2862,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'BED_MESH_CALIBRATE ; Probe bed and generate mesh\nBED_MESH_CALIBRATE PROFILE=default ; Save mesh with a profile name',
     template: 'BED_MESH_CALIBRATE',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Requires [bed_mesh] in printer.cfg. Use BED_MESH_PROFILE to manage saved meshes.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Requires [bed_mesh] in printer.cfg. Use BED_MESH_PROFILE to manage saved meshes.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'PROBE_CALIBRATE', name: 'Probe Calibrate', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2870,7 +2870,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'PROBE_CALIBRATE ; Start probe Z offset calibration\n; Use TESTZ Z=-0.1 to adjust, then ACCEPT to save',
     template: 'PROBE_CALIBRATE',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Requires [probe] or [bltouch] in printer.cfg.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Requires [probe] or [bltouch] in printer.cfg.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'PID_CALIBRATE', name: 'PID Calibrate', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2878,7 +2878,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'PID_CALIBRATE HEATER=extruder TARGET=200 ; Tune extruder PID at 200°C\nPID_CALIBRATE HEATER=heater_bed TARGET=60 ; Tune bed PID at 60°C',
     template: 'PID_CALIBRATE HEATER=extruder TARGET=200',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Specify HEATER= and TARGET= parameters.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Specify HEATER= and TARGET= parameters.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'SET_HEATER_TEMPERATURE', name: 'Set Heater Temperature', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2886,7 +2886,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200 ; Heat extruder to 200°C\nSET_HEATER_TEMPERATURE HEATER=heater_bed TARGET=60 ; Heat bed to 60°C\nSET_HEATER_TEMPERATURE HEATER=extruder TARGET=0 ; Turn off extruder heater',
     template: 'SET_HEATER_TEMPERATURE HEATER=extruder TARGET=200',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Works with any configured heater name.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Works with any configured heater name.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'SET_VELOCITY_LIMIT', name: 'Set Velocity Limit', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2894,7 +2894,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'SET_VELOCITY_LIMIT ACCEL=3000 ; Set acceleration to 3000 mm/s²\nSET_VELOCITY_LIMIT VELOCITY=100 ACCEL=2000 ; Limit speed and accel',
     template: 'SET_VELOCITY_LIMIT ACCEL=3000',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Overrides [printer] limits at runtime.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Overrides [printer] limits at runtime.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'SET_GCODE_OFFSET', name: 'Set G-code Offset', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2902,7 +2902,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'SET_GCODE_OFFSET Z_ADJUST=-0.05 MOVE=1 ; Babystep Z down 0.05mm\nSET_GCODE_OFFSET Z=0.1 ; Set absolute Z offset\nSET_GCODE_OFFSET X=0 Y=0 Z=0 ; Reset all offsets',
     template: 'SET_GCODE_OFFSET Z_ADJUST=-0.05 MOVE=1',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Use MOVE=1 to apply offset to current position immediately.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Use MOVE=1 to apply offset to current position immediately.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'SAVE_CONFIG', name: 'Save Config', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2910,7 +2910,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'SAVE_CONFIG ; Save all pending calibration data and restart',
     template: 'SAVE_CONFIG',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Saves to printer.cfg and restarts Klipper.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Saves to printer.cfg and restarts Klipper.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'FIRMWARE_RESTART', name: 'Firmware Restart', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2918,7 +2918,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'FIRMWARE_RESTART ; Restart Klipper firmware',
     template: 'FIRMWARE_RESTART',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Restarts MCU firmware connection without host reboot.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Restarts MCU firmware connection without host reboot.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'SET_PRESSURE_ADVANCE', name: 'Set Pressure Advance', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2926,7 +2926,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'SET_PRESSURE_ADVANCE ADVANCE=0.05 ; Set pressure advance factor\nSET_PRESSURE_ADVANCE ADVANCE=0.04 SMOOTH_TIME=0.04 ; With smooth time',
     template: 'SET_PRESSURE_ADVANCE ADVANCE=0.05',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Equivalent to Marlin M900. Tune with pressure advance test print.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Equivalent to Marlin M900. Tune with pressure advance test print.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
   { code: 'SET_LED', name: 'Set LED', category: 'Klipper Extended',
     supportedBy: ['klipper'],
@@ -2934,7 +2934,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'SET_LED LED=my_neopixel RED=1.0 GREEN=0.0 BLUE=0.0 ; Set all LEDs red\nSET_LED LED=my_neopixel RED=0.0 GREEN=1.0 BLUE=0.0 INDEX=1 ; Set first LED green',
     template: 'SET_LED LED=my_neopixel RED=1.0 GREEN=0.0 BLUE=0.0',
-    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Requires [neopixel] or [dotstar] section in printer.cfg.', marlin: 'Not supported — Klipper specific.', reprap: 'Not supported — Klipper specific.' }
+    firmware: { bambu: 'Not supported — Klipper specific.', klipper: 'Requires [neopixel] or [dotstar] section in printer.cfg.', marlin: 'Not supported — Klipper specific.', rrf: 'Not supported — Klipper specific.' }
   },
 
   // ── Bambu Lab Extended ──
@@ -2946,7 +2946,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M620 S0A ; switch material if AMS exists\nM620 S255 ; unload filament to AMS\nM620 M ; enable AMS remap mode',
     template: 'M620 S0A',
-    firmware: { bambu: 'Verified — controls AMS filament selection.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — controls AMS filament selection.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M621', name: 'End AMS Filament Select', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -2956,7 +2956,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M621 S0A ; end filament select for slot 0',
     template: 'M621 S0A',
-    firmware: { bambu: 'Verified — always paired with M620.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — always paired with M620.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M622', name: 'Conditional: If', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -2967,7 +2967,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M1002 judge_flag timelapse_record_flag\nM622 J1 ; if timelapse is enabled\n    M971 S11 C11 O0 ; capture frame\nM623 ; end if',
     template: 'M622 J1',
-    firmware: { bambu: 'Verified — conditional execution with M623 end block.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — conditional execution with M623 end block.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M623', name: 'End Conditional Block', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -2975,7 +2975,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M622 J1 ; if condition\n    G28 ; home\nM623 ; end if',
     template: 'M623',
-    firmware: { bambu: 'Verified — always paired with M622.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — always paired with M622.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M1002', name: 'System Control Multiplex', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -2983,7 +2983,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M1002 gcode_claim_action : 2 ; display "Heating"\nM1002 set_filament_type:PLA ; set filament type\nM1002 judge_flag timelapse_record_flag ; query flag',
     template: 'M1002 gcode_claim_action : 0',
-    firmware: { bambu: 'Verified — multiplex system command with string sub-commands.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — multiplex system command with string sub-commands.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M1006', name: 'Sound/Buzzer System', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -2991,7 +2991,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M1006 S1 ; init sound\nM1006 A0 B0 L100 C37 D10 M100 E37 F10 N100 ; note\nM1006 W ; play and wait',
     template: 'M1006 S1\nM1006 A0 B10 L100 C44 D10 M100 E44 F10 N100\nM1006 W',
-    firmware: { bambu: 'Verified — 3-channel MIDI-like sound system.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — 3-channel MIDI-like sound system.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M960', name: 'Laser/LED Control', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3002,7 +3002,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M960 S1 P0 ; turn off laser\nM960 S5 P1 ; turn on logo lamp',
     template: 'M960 S5 P1',
-    firmware: { bambu: 'Verified — laser and logo lamp control.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — laser and logo lamp control.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M971', name: 'Camera Capture', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3014,7 +3014,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M971 S11 C11 O0 ; capture timelapse frame',
     template: 'M971 S11 C11 O0',
-    firmware: { bambu: 'Inferred — camera capture for timelapse.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — camera capture for timelapse.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M975', name: 'Vibration Suppression', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3024,7 +3024,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M975 S1 ; turn on vibration suppression',
     template: 'M975 S1',
-    firmware: { bambu: 'Verified — resonance compensation system.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — resonance compensation system.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M982.2', name: 'Cog Noise Reduction', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3034,7 +3034,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M982.2 S1 ; turn on cog noise reduction',
     template: 'M982.2 S1',
-    firmware: { bambu: 'Verified — stepper noise compensation.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — stepper noise compensation.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M983', name: 'Extrusion Compensation Calibration', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3046,7 +3046,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M983 F1.2 A0.3 H0.4 ; calibrate extrusion compensation',
     template: 'M983 F1.2 A0.3 H0.4',
-    firmware: { bambu: 'Verified — dynamic flow calibration before print.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — dynamic flow calibration before print.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M991', name: 'Layer Change Notification', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3057,7 +3057,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M991 S0 P5 ; notify layer 5 change\nM991 S0 P-1 ; end timelapse at safe pos',
     template: 'M991 S0 P0',
-    firmware: { bambu: 'Verified — layer progress and timelapse sync.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — layer progress and timelapse sync.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G29.1', name: 'Set Z Offset for Bed Type', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3067,7 +3067,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G29.1 Z{-0.02} ; for Textured PEI Plate',
     template: 'G29.1 Z-0.02',
-    firmware: { bambu: 'Verified — bed type Z offset compensation.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — bed type Z offset compensation.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G29.2', name: 'Enable/Disable Auto Bed Leveling', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3077,7 +3077,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G29.2 S0 ; turn off ABL for wipe\nG29.2 S1 ; re-enable ABL',
     template: 'G29.2 S1',
-    firmware: { bambu: 'Verified — ABL mesh toggle.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — ABL mesh toggle.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G380', name: 'Z Move with Endstop Control', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3089,7 +3089,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G380 S2 Z30 F1200 ; move up 30mm\nG380 S3 Z-5 F1200 ; move down into wiper',
     template: 'G380 S3 Z-5 F1200',
-    firmware: { bambu: 'Inferred — Z motion with endstop modes.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — Z motion with endstop modes.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G392', name: 'Toggle Clog Detection', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3099,7 +3099,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G392 S0 ; toggle clog detection',
     template: 'G392 S0',
-    firmware: { bambu: 'Verified — clog detection toggle (contradictory slicer comments, needs testing).', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — clog detection toggle (contradictory slicer comments, needs testing).', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G39', name: 'Nozzle Clog Detection Scan', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3111,7 +3111,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G39 S1 X187 Y178 ; enable nozzle clog detect at 3rd layer',
     template: 'G39 S1 X187 Y178',
-    firmware: { bambu: 'Inferred — visual nozzle inspection.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — visual nozzle inspection.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M73.2', name: 'Reset Time Estimate Magnitude', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3121,7 +3121,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M73.2 R1.0 ; reset time estimate magnitude',
     template: 'M73.2 R1.0',
-    firmware: { bambu: 'Verified — time estimate display scaling.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — time estimate display scaling.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M201.2', name: 'Reset Acceleration Magnitude', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3131,7 +3131,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M201.2 K1.0 ; reset acceleration magnitude',
     template: 'M201.2 K1.0',
-    firmware: { bambu: 'Verified — acceleration scaling.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — acceleration scaling.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M620.1', name: 'Set Flush Extrusion Params', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3143,7 +3143,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M620.1 E F548.788 T240',
     template: 'M620.1 E F548 T240',
-    firmware: { bambu: 'Inferred — flush extrusion configuration.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — flush extrusion configuration.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M620.3', name: 'Filament Tangle Detection', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3153,7 +3153,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M620.3 W1 ; turn on filament tangle detection',
     template: 'M620.3 W1',
-    firmware: { bambu: 'Verified — AMS tangle monitoring.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Verified — AMS tangle monitoring.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M628', name: 'Begin Flush Sequence', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3163,7 +3163,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M628 S0 ; begin standard flush',
     template: 'M628 S0',
-    firmware: { bambu: 'Inferred — flush sequence bookend with M629.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — flush sequence bookend with M629.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M629', name: 'End Flush Sequence', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3173,7 +3173,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M629 S1 ; end flush phase\nM629 ; end all flushing',
     template: 'M629',
-    firmware: { bambu: 'Inferred — flush sequence end marker.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — flush sequence end marker.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M984', name: 'Apply Extrusion Compensation', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3187,7 +3187,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M984 A0.1 E1 S1 F1.2 H0.4',
     template: 'M984 A0.1 E1 S1 F1.2 H0.4',
-    firmware: { bambu: 'Inferred — applies M983 calibration results.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — applies M983 calibration results.', klipper: null, marlin: null, rrf: null }
   },
   // ── Bambu Lab X1C Lidar ──
   { code: 'M969', name: 'Lidar Scanning Mode', category: 'Bambu Lab Extended',
@@ -3200,7 +3200,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M969 S1 N3 A2000 ; start lidar scanning\nM969 S0 ; turn off scanning',
     template: 'M969 S1 N3 A2000',
-    firmware: { bambu: 'Inferred — X1C lidar scanning. Not available on A1/P1S.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — X1C lidar scanning. Not available on A1/P1S.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M973', name: 'Camera/Scanner Stream Control', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3211,7 +3211,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M973 S3 P1 ; camera start stream\nM973 S6 P0 ; auto exposure for horizontal laser\nM973 S4 ; turn off scanner',
     template: 'M973 S4',
-    firmware: { bambu: 'Inferred — X1C camera/scanner control.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — X1C camera/scanner control.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M993', name: 'Nozzle Cam Detection Control', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3223,7 +3223,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M993 A0 B0 C0 ; nozzle cam detection not allowed\nM993 A1 B1 C1 ; nozzle cam detection allowed',
     template: 'M993 A1 B1 C1',
-    firmware: { bambu: 'Inferred — H2 series nozzle camera control.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2 series nozzle camera control.', klipper: null, marlin: null, rrf: null }
   },
   // ── Bambu Lab H2C Tool Changer ──
   { code: 'M640', name: 'Tool Changer Operation', category: 'Bambu Lab Extended',
@@ -3234,7 +3234,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M640 S ; begin tool operation\nM640.8 T A0 ; select tool 0\nM640.7 L ; lock tool\nM641 ; end operation',
     template: 'M640 S\nM640.8 T A0\nM640.7 L\nM641',
-    firmware: { bambu: 'Inferred — H2C tool changer only.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2C tool changer only.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G150', name: 'Nozzle Wipe Position (H2 Series)', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3245,7 +3245,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G150 T220 ; move to wipe position at 220°C\nG150.1 F18000 ; wipe mouth\nG150.3 ; return to safe position',
     template: 'G150.3',
-    firmware: { bambu: 'Inferred — H2 series nozzle wipe system.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2 series nozzle wipe system.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M142', name: 'Chamber Auto-Cooling Control', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3259,7 +3259,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M142 P1 R35 S40 T45 U0.3 V0.5 W0.8 O45 ; set PETG chamber autocooling',
     template: 'M142 P1 R35 S40',
-    firmware: { bambu: 'Inferred — enclosed printer chamber cooling. X1C/P1S/H2 series.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — enclosed printer chamber cooling. X1C/P1S/H2 series.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M145', name: 'Airduct Mode', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3269,7 +3269,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M145 P0 ; set airduct mode to cooling\nM145 P1 ; set airduct mode to heating',
     template: 'M145 P0',
-    firmware: { bambu: 'Inferred — H2 series airduct control.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2 series airduct control.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M632', name: 'Begin Nozzle Change', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3281,7 +3281,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M632 S3 M N ; begin nozzle change to nozzle 3',
     template: 'M632 S0 M N',
-    firmware: { bambu: 'Inferred — H2C dual-nozzle only.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2C dual-nozzle only.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M633', name: 'End Nozzle Change', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3289,7 +3289,7 @@ const GCODE_REFERENCE = [
     params: [],
     example: 'M633 ; end nozzle change',
     template: 'M633',
-    firmware: { bambu: 'Inferred — H2C dual-nozzle only.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2C dual-nozzle only.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'M620.15', name: 'Flush Temperature Params', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3300,7 +3300,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'M620.15 P205 ; set pre-flush temp\nM620.15 C235 ; set cool-down temp',
     template: 'M620.15 P205',
-    firmware: { bambu: 'Inferred — H2C dual-nozzle flush control.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2C dual-nozzle flush control.', klipper: null, marlin: null, rrf: null }
   },
   { code: 'G387', name: 'Safe Y Travel', category: 'Bambu Lab Extended',
     supportedBy: ['bambu'],
@@ -3312,7 +3312,7 @@ const GCODE_REFERENCE = [
     ],
     example: 'G387 Y295 J1 F30000 ; safe Y travel with collision avoidance',
     template: 'G387 Y295 J1 F30000',
-    firmware: { bambu: 'Inferred — H2C dual-nozzle collision avoidance.', klipper: null, marlin: null, reprap: null }
+    firmware: { bambu: 'Inferred — H2C dual-nozzle collision avoidance.', klipper: null, marlin: null, rrf: null }
   },
 ];
 
@@ -10927,7 +10927,8 @@ const Insights = {
 
     // Sort: critical > warning > info
     const order = { critical: 0, warning: 1, info: 2 };
-    this.items.sort((a, b) => (order[a.severity] || 2) - (order[b.severity] || 2));
+    // ?? (not ||) matters here: critical's rank is 0, which is falsy.
+    this.items.sort((a, b) => (order[a.severity] ?? 2) - (order[b.severity] ?? 2));
 
     // Cap at 10
     if (this.items.length > 10) this.items.length = 10;
