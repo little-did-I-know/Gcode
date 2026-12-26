@@ -190,6 +190,44 @@ describe('MotionAnalyzer.analyzeMoves', () => {
     assert.ok('timeDecel' in results[0]);
     assert.ok(results[0].timeAccel >= 0);
   });
+
+  it('uses each move\'s own accel (from M204 history) instead of a single static profile value', () => {
+    // Profile default is generous (3000mm/s²); a move tagged with a much lower
+    // per-move accel (as the parser sets from M204 P/T) must still be speed-limited.
+    const analyzer = new MotionAnalyzer({ acceleration: 3000, maxVelocity: 500 });
+    const moves = [
+      { x1: 0, y1: 0, x2: 2, y2: 0, feedRate: 18000, extrude: true, accel: 100 },
+    ];
+
+    const results = analyzer.analyzeMoves(moves);
+
+    assert.strictEqual(results[0].accel, 100);
+    // sqrt(2 * 100 * 2) ≈ 20mm/s, far below the 300mm/s requested speed.
+    assert.ok(results[0].actualPeakSpeed < 25,
+      `Expected move's own low accel to limit peak speed, got ${results[0].actualPeakSpeed}`);
+  });
+
+  it('falls back to the profile accel when a move has no accel (no M204 seen yet)', () => {
+    const analyzer = new MotionAnalyzer({ acceleration: 3000, maxVelocity: 500 });
+    const moves = [
+      { x1: 0, y1: 0, x2: 2, y2: 0, feedRate: 18000, extrude: true },
+    ];
+
+    const results = analyzer.analyzeMoves(moves);
+
+    assert.strictEqual(results[0].accel, 3000);
+  });
+
+  it('falls back to travelAccel, not print accel, for a travel move with no recorded accel', () => {
+    const analyzer = new MotionAnalyzer({ acceleration: 3000, travelAccel: 1000 });
+    const moves = [
+      { x1: 0, y1: 0, x2: 2, y2: 0, feedRate: 18000, extrude: false },
+    ];
+
+    const results = analyzer.analyzeMoves(moves);
+
+    assert.strictEqual(results[0].accel, 1000);
+  });
 });
 
 describe('MotionAnalyzer - Findings', () => {
