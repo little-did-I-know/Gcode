@@ -30,6 +30,7 @@ const FILES = [
   'retraction-analyzer.js',
   'flow-analyzer.js',
   'outcome-engine.js',
+  'outcome-ui.js',
   'fan-profile.js',
   'diagnostics.js',
   'insights.js',

@@ -106,3 +106,66 @@ describe('OutcomeEngine', () => {
     assert.strictEqual(seen.at(-1), 1);
   });
 });
+
+describe('OutcomeEngine reruns', () => {
+  it('lets the newest run win when a change arrives mid-analysis', async () => {
+    const layers = { ...bridgeFile(34) };
+    for (let n = 2; n < 60; n++) layers[n] = [move(0, 0, 34, 0)];
+    const engine = new OutcomeEngine();
+    const first = engine.analyzeAsync(layers, profileFor());
+    const _printProfile = { ...emptyProfile(), measured: [{ kind: 'bridge', spanMm: 34, sagMm: 2 }] };
+    engine.analyze(layers, profileFor({ _printProfile })); // e.g. a redraw that needs results now
+    await first;
+    const expected = run(layers, profileFor({ _printProfile }));
+    assert.deepStrictEqual(engine.getFindings(), expected.getFindings());
+  });
+});
+
+describe('OutcomeEngine on real slicer output', () => {
+  it('does not judge sacrificial structures', () => {
+    for (const type of ['PRIME TOWER', 'SUPPORT', 'SUPPORT-INTERFACE', 'WIPE TOWER']) {
+      const layers = bridgeFile(34);
+      layers[1] = [{ ...layers[1][0], type }, move(0, 9, 20, 9, type)];
+      assert.deepStrictEqual(run(layers).getFindings(), [], type);
+    }
+  });
+
+  it('treats a switched-off bed or chamber as room temperature, not 0 °C', () => {
+    const square = [move(0, 0, 150, 0), move(150, 0, 150, 150), move(150, 150, 0, 150), move(0, 150, 0, 0)];
+    const layers = Object.fromEntries(Array.from({ length: 30 }, (_, i) => [i, square]));
+    const off = run(layers, profileFor({ _parsedLines: ['M140 S0', 'M141 S0', 'M104 S215'], _layers: [] }));
+    const [f] = of(off, 'lifting');
+    assert.match(f.description, /air 22 °C/);
+    assert.ok(off.getOverlayData('interface-temp', 1, 0) > 100);
+  });
+
+  it('pauses for the page during one very large layer set, not only every 20 layers', async () => {
+    const many = Array.from({ length: 30000 }, (_, i) => move((i % 200) * 11, Math.floor(i / 200), (i % 200) * 11 + 10, Math.floor(i / 200)));
+    const seen = [];
+    await new OutcomeEngine().analyzeAsync({ 0: many, 1: many, 2: many }, profileFor(), p => seen.push(p));
+    assert.ok(seen.length >= 3, seen.length);
+  });
+});
+
+describe('OutcomeEngine over slicer supports', () => {
+  // supports stop one layer short of the part, leaving a release gap
+  const supports = Array.from({ length: 18 }, (_, i) => move(i * 2, -5, i * 2, 5, 'SUPPORT'));
+  const layers = top => ({
+    0: [move(0, -5, 0, 5), move(34, -5, 34, 5), ...supports],
+    1: [move(0, -5, 0, 5), move(34, -5, 34, 5)],
+    2: [move(0, 0, 34, 0, top), move(0.5, 0.5, 33.5, 0.5, top)],
+  });
+  const zs = { _layers: [{ number: 0, zHeight: 0.2 }, { number: 1, zHeight: 0.4 }, { number: 2, zHeight: 0.6 }] };
+
+  it('treats a surface above a support and its release gap as held', () => {
+    for (const type of ['BRIDGE', 'WALL-OUTER']) {
+      const found = run(layers(type), profileFor(zs)).getFindings();
+      assert.deepStrictEqual(found.filter(f => f.category === 'bridge' || f.category === 'overhang'), [], type);
+    }
+  });
+
+  it('still reports the span when the support is far below', () => {
+    const far = { _layers: [{ number: 0, zHeight: 0.2 }, { number: 1, zHeight: 3 }, { number: 2, zHeight: 3.2 }] };
+    assert.strictEqual(of(run(layers('BRIDGE'), profileFor(far)), 'bridge').length, 1);
+  });
+});

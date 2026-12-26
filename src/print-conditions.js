@@ -31,7 +31,8 @@ function readCondition(line) {
   const value = param('S') ?? param('R');
   if (value === null) return null;
   if (code === '104' || code === '109') return value > 0 ? ['nozzle', value] : null;
-  return code === '140' || code === '190' ? ['bed', value] : ['chamber', value];
+  if (code === '140' || code === '190') return ['bed', value];
+  return ['chamber', value > 0 ? value : null]; // S0 is heater off, not a 0 °C chamber
 }
 
 export function conditionsAt(events, lineIndex) {

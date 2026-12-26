@@ -54,6 +54,11 @@ export class AnalysisManager {
     }
   }
 
+  invalidate(engineName) {
+    this._analyzed.delete(engineName);
+    this._statsCache = {};
+  }
+
   isAnalyzed(engineName) {
     return this._analyzed.has(engineName);
   }

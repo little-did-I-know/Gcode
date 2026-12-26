@@ -50,3 +50,15 @@ describe('support geometry', () => {
     assert.strictEqual(s.belowTime, null);
   });
 });
+
+describe('support geometry - span is the gap, not the path', () => {
+  it('measures a zigzag over air by how far it reaches, not how long it runs', () => {
+    const turns = index([line(0, -5, 0, -1), line(34, -5, 34, -1)]);
+    const zigzag = [line(0, -3, 34, -3), line(34, -3, 34, 0.5), line(34, 0.5, 0, 0.5), line(0, 0.5, 0, 1), line(0, 1, 34, 1), line(34, 1, 34, -3)];
+    for (const span of bridgeSpans(zigzag, turns, 0.42)) assert.ok(span.spanMm < 36, span.spanMm);
+  });
+
+  it('counts anything the caller says is held up', () => {
+    assert.deepStrictEqual(bridgeSpans([line(0, 0, 34, 0)], towers, 0.42, 0.5, () => true), []);
+  });
+});

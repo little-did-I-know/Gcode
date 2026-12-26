@@ -25,3 +25,10 @@ describe('print conditions', () => {
     assert.deepStrictEqual(conditionsAt(scanConditions(['START_PRINT']), 0), { nozzle: null, bed: null, chamber: null, fan: 0 });
   });
 });
+
+describe('print conditions - chamber off', () => {
+  it('reads M141 S0 as heater off, not a 0 °C chamber', () => {
+    const ev = scanConditions(['M141 S60', 'M141 S0']);
+    assert.strictEqual(conditionsAt(ev, 1).chamber, null);
+  });
+});

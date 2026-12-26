@@ -1,5 +1,7 @@
 // The user's printer profile and the defaults behind every simulation input.
 
+import { getMaterialProfile } from './material-profiles.js';
+
 const PROFILE_STORAGE_KEY = 'gcode_print_profile';
 const BED_GRIP_KPA = { 'textured-pei': 200, 'smooth-pei': 250, cool: 180, engineering: 220, glass: 150 };
 const DENSITY_BY_TYPE = { PLA: 1240, PETG: 1270, ABS: 1040, ASA: 1070, TPU: 1210, PC: 1200, Nylon: 1140, PA: 1140, PA6: 1140, PAHT: 1140 };
@@ -51,7 +53,8 @@ export function setValue(profile, key, raw) {
   return { ...profile, values: value === null ? rest : { ...rest, [key]: value } };
 }
 
-export function resolveInputs(material, profile) {
+export function resolveInputs(partial, profile) {
+  const material = getMaterialProfile(partial.type, partial);
   const values = {}, sources = {};
   for (const spec of PROFILE_FIELDS) {
     const own = Object.hasOwn(profile.values, spec.key);

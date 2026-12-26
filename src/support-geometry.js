@@ -48,41 +48,43 @@ export function nearestBelow(index, x, y) {
 // Sample spacing is capped below the width so a single crossing strand cannot be stepped over.
 function sampleCount(move, width, stepMm) {
   const length = Math.hypot(move.x2 - move.x1, move.y2 - move.y1);
-  return { length, count: Math.max(1, Math.ceil(length / Math.min(stepMm, width * 0.8))) };
+  return { count: Math.max(1, Math.ceil(length / Math.min(stepMm, width * 0.8))) };
 }
 
 // Unsupported runs that have support at both ends, carried across touching extrusions.
-export function bridgeSpans(moves, index, width, stepMm = 0.5) {
+// The span is how far the run reaches from its anchor, so a zigzag is not summed end to end.
+// `isHeld(x, y)` marks points held by something other than the layer below.
+export function bridgeSpans(moves, index, width, stepMm = 0.5, isHeld = null) {
   const spans = [];
   let previous = null;       // last extrusion of the current chain
-  let supportedAt = null;    // distance along the chain of the last supported sample
-  let supportedMove = 0;
+  let anchor = null;         // last supported sample
   let gap = false;
-  let travelled = 0;
+  let reach = 0;             // farthest the current gap has got from the anchor
 
   for (let i = 0; i < moves.length; i++) {
     const m = moves[i];
     if (!m.extrude) { previous = null; continue; }
     if (!previous || Math.hypot(m.x1 - previous.x2, m.y1 - previous.y2) > TOUCHING_MM) {
-      supportedAt = null;
+      anchor = null;
       gap = false;
-      travelled = 0;
     }
-    const { length, count } = sampleCount(m, width, stepMm);
+    const { count } = sampleCount(m, width, stepMm);
     for (let s = 0; s <= count; s++) {
       const t = s / count;
-      const hit = nearestBelow(index, m.x1 + (m.x2 - m.x1) * t, m.y1 + (m.y2 - m.y1) * t);
-      const at = travelled + length * t;
-      if (hit && hit.distance <= width / 2) {
-        if (gap && supportedAt !== null) spans.push({ start: supportedMove, end: i, spanMm: at - supportedAt });
+      const x = m.x1 + (m.x2 - m.x1) * t, y = m.y1 + (m.y2 - m.y1) * t;
+      const hit = nearestBelow(index, x, y);
+      const supported = (hit && hit.distance <= width / 2) || (isHeld !== null && isHeld(x, y));
+      const away = anchor ? Math.hypot(x - anchor.x, y - anchor.y) : 0;
+      if (supported) {
+        if (gap && anchor) spans.push({ start: anchor.move, end: i, spanMm: Math.max(reach, away) });
         gap = false;
-        supportedAt = at;
-        supportedMove = i;
+        reach = 0;
+        anchor = { x, y, move: i };
       } else {
         gap = true;
+        reach = Math.max(reach, away);
       }
     }
-    travelled += length;
     previous = m;
   }
   return spans;

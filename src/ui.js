@@ -2015,7 +2015,48 @@ function updateDiagnosticBadge() {
   }
 }
 
+function renderOutcomeSummary() {
+  const el = document.getElementById('outcomeSummary');
+  if (!el) return;
+  const loaded = parser.layers && parser.layers.length > 0;
+  el.innerHTML = analysisManager.isAnalyzed('outcome') ? summaryHtml(outcomeEngine.getSummary())
+    : loaded ? summaryHtml(null) : '';
+}
+
+function renderOutcomeAdvanced() {
+  const root = document.getElementById('outcomeAdvanced');
+  if (!root) return;
+  const open = root.querySelector('details.outcome-advanced')?.open;
+  const profile = loadProfile(localStorage);
+  const material = analysisProfile.material || getMaterialProfile('PLA');
+  const focused = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  root.innerHTML = advancedHtml(resolveInputs(material, profile), profile);
+  if (open) root.querySelector('details.outcome-advanced').open = true;
+  if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+async function onPrintProfileChange(profile) {
+  try {
+    saveProfile(localStorage, profile);
+  } catch (err) {
+    showToast('The profile could not be saved in this browser.', 'error');
+  }
+  analysisProfile._printProfile = profile;
+  renderOutcomeAdvanced();
+  if (!analysisManager.isAnalyzed('outcome')) return;
+  analysisManager.invalidate('outcome');
+  await analysisManager.ensureEngineAsync('outcome');
+  heatmapLayerStats = {};
+  Diagnostics.scan(parser);
+  Diagnostics.scanDeep();
+  updateDiagnosticBadge();
+  renderAnalysisPanel();
+  viewer.clearBuffers();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function renderAnalysisPanel() {
+  renderOutcomeSummary();
   const container = document.getElementById('analysisResults');
   if (!container) return;
 
@@ -2187,6 +2228,7 @@ function onMaterialChange(type) {
     analysisProfile.material = getMaterialProfile(type);
   }
   analysisProfile._manualMaterial = true;
+  renderOutcomeAdvanced();
   const inferred = document.getElementById('analysisMaterialInferred');
   if (inferred) inferred.textContent = '(manual)';
 }
@@ -2226,6 +2268,7 @@ function loadMaterialProfileFile(input) {
 
       analysisProfile.material = merged;
       analysisProfile._manualMaterial = true;
+      renderOutcomeAdvanced();
       showToast('Material profile "' + custom.name + '" loaded');
       renderCustomMaterials();
     } catch (err) {

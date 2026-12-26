@@ -341,6 +341,9 @@ function runEagerAnalysis() {
   analysisProfile.printer = { ...motionAnalyzer.profile };
   setSimulationSources();
   analysisManager.analyzeEager(parser.layerMoves, analysisProfile);
+  outcomeEngine.clear();
+  renderOutcomeSummary();
+  renderOutcomeAdvanced();
   heatmapLayerStats = {};
   if (typeof Diagnostics !== 'undefined') {
     Diagnostics.scan(parser);
@@ -610,3 +613,6 @@ window.addEventListener('keydown', e => {
 
 applyTheme(getPreferredTheme());
 initWarpControls();
+
+renderOutcomeAdvanced();
+bindAdvanced(document.getElementById('outcomeAdvanced'), () => loadProfile(localStorage), onPrintProfileChange, message => showToast(message, 'error'));

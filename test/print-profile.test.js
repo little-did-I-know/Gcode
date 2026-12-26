@@ -54,3 +54,10 @@ describe('print profile', () => {
     assert.deepStrictEqual(loadProfile({ getItem: () => 'garbage' }), emptyProfile());
   });
 });
+
+describe('print profile - partial material', () => {
+  it('fills a material given only by name, as the app has before a file is analyzed', () => {
+    const r = resolveInputs({ type: 'PLA' }, emptyProfile());
+    for (const value of Object.values(r.values)) assert.ok(typeof value === 'string' || Number.isFinite(value), String(value));
+  });
+});

@@ -11,7 +11,12 @@ const OUTCOME_CELL_MM = 1;
 const OUTCOME_ISLAND_MM = 2;
 const OUTCOME_DEFAULT_WIDTH = 0.42;
 const OUTCOME_DEFAULT_HEIGHT = 0.2;
-const OUTCOME_LAYERS_PER_YIELD = 20;
+const OUTCOME_MOVES_PER_YIELD = 4000;
+// Slicers leave a release gap above supports, and space support lines apart
+const OUTCOME_SUPPORT_GAP_MM = 0.5;
+const OUTCOME_SUPPORT_REACH_MM = 1.5;
+// Purge towers, supports and bed aids are sacrificial: they hold things up but are not judged
+const OUTCOME_NOT_JUDGED = /PRIME|TOWER|WIPE|FLUSH|SUPPORT|SKIRT|BRIM/i;
 const OUTCOME_CHAMBER_AIR = { enclosed: 35, heated: 60 };
 const OUTCOME_SEVERITY = { watch: 'warning', change: 'critical' };
 const OUTCOME_FIXES = {
@@ -24,6 +29,7 @@ const OUTCOME_FIXES = {
 export class OutcomeEngine {
   constructor() {
     this.name = 'outcome';
+    this._runId = 0;
     this.clear();
   }
 
@@ -55,15 +61,21 @@ export class OutcomeEngine {
   }
 
   async analyzeAsync(layerMoves, profile, onProgress) {
-    for (const progress of this._run(layerMoves, profile)) {
-      if (onProgress) onProgress(progress);
+    const steps = this._run(layerMoves, profile);
+    let step = steps.next();
+    const runId = this._runId;
+    while (!step.done) {
+      if (onProgress) onProgress(step.value);
       await new Promise(resolve => setTimeout(resolve, 0));
+      if (runId !== this._runId) return; // a newer run replaced this one
+      step = steps.next();
     }
     if (onProgress) onProgress(1);
   }
 
   *_run(layerMoves, profile) {
     this.clear();
+    this._runId++;
     const layerNums = Object.keys(layerMoves).map(Number)
       .filter(n => layerMoves[n]?.some(m => m.extrude))
       .sort((a, b) => a - b);
@@ -72,7 +84,7 @@ export class OutcomeEngine {
     const run = this._prepare(profile);
     const zByNumber = new Map((profile._layers || []).map(l => [l.number, l.zHeight]));
     const worst = [];      // one entry per category per layer
-    let clock = 0, z = 0, below = null;
+    let clock = 0, z = 0, below = null, pending = 0, supports = [];
 
     for (let li = 0; li < layerNums.length; li++) {
       const layerNum = layerNums[li];
@@ -89,9 +101,17 @@ export class OutcomeEngine {
         times[i] = clock;
       }
 
-      if (below) this._checkLayer(run, { layerNum, moves, times, below, z, height }, worst);
+      supports = supports.filter(s => s.z >= z - height - OUTCOME_SUPPORT_GAP_MM - 1e-6);
+      const isHeld = this._heldBy(supports);
+      if (below) yield* this._checkLayer(run, { layerNum, moves, times, below, z, height, isHeld, progress: li / layerNums.length, share: 1 / layerNums.length }, worst);
       below = { index: buildSegmentIndex(moves, times, OUTCOME_CELL_MM), z };
-      if (li % OUTCOME_LAYERS_PER_YIELD === OUTCOME_LAYERS_PER_YIELD - 1) yield (li + 1) / layerNums.length;
+      const holding = moves.filter(m => m.extrude && /SUPPORT/i.test(m.type || ''));
+      if (holding.length) supports.push({ z, moves: holding });
+      pending += moves.length;
+      if (pending >= OUTCOME_MOVES_PER_YIELD) {
+        pending = 0;
+        yield (li + 1) / layerNums.length;
+      }
     }
 
     this._checkLifting(run, layerMoves, layerNums[0], z, zByNumber.get(layerNums[0]) || OUTCOME_DEFAULT_HEIGHT, worst);
@@ -128,30 +148,40 @@ export class OutcomeEngine {
     };
   }
 
-  _checkLayer(run, layer, worst) {
+  // Whether a point rests on support printed just below, or null when there is none.
+  _heldBy(supports) {
+    if (supports.length === 0) return null;
+    const moves = supports.flatMap(s => s.moves);
+    const index = buildSegmentIndex(moves, new Uint8Array(moves.length));
+    return (x, y) => (nearestBelow(index, x, y)?.distance ?? Infinity) <= OUTCOME_SUPPORT_REACH_MM;
+  }
+
+  *_checkLayer(run, layer, worst) {
     const { moves, below, height } = layer;
     const first = this._conditions(run, moves.find(m => m.extrude));
-    const spans = bridgeSpans(moves, below.index, first.width);
+    const spans = bridgeSpans(moves, below.index, first.width, 0.5, layer.isHeld);
     const bridged = new Uint8Array(moves.length);
     this._checkBridges(run, layer, spans, bridged, worst);
 
     const interfaceTemps = new Float32Array(moves.length);
     let coldest = null, steepest = null;
     for (let i = 0; i < moves.length; i++) {
+      if (i % OUTCOME_MOVES_PER_YIELD === OUTCOME_MOVES_PER_YIELD - 1) yield layer.progress + layer.share * i / moves.length;
       const m = moves[i];
-      if (!m.extrude) continue;
+      if (!m.extrude || OUTCOME_NOT_JUDGED.test(m.type || '')) continue;
       const c = this._conditions(run, m);
       const isWall = /WALL|OVERHANG/i.test(m.type || '');
       let belowTime, offset = 0;
       if (isWall && !bridged[i]) {
         ({ offset, belowTime } = strandSupport(m, below.index, c.width));
+        if (offset > 0 && layer.isHeld?.((m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2)) offset = 0;
       } else {
         belowTime = nearestBelow(below.index, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2)?.time ?? null;
       }
 
       if (belowTime !== null) {
         const tau = timeConstant(run.inputs, { width: c.width, height, fan: c.fan, contact: true });
-        const substrate = temperatureAt(c.nozzle, ambientAt(below.z, c.airTemp, c.bed), tau, Math.max(0, layer.times[i] - belowTime));
+        const substrate = temperatureAt(c.nozzle, ambientAt(below.z, c.airTemp, Math.max(c.bed, c.airTemp)), tau, Math.max(0, layer.times[i] - belowTime));
         const bond = bondAt(run.inputs, { nozzle: c.nozzle, substrate });
         interfaceTemps[i] = bond.interfaceTemp;
         if (bond.verdict !== 'fine' && (!coldest || bond.interfaceTemp < coldest.interfaceTemp)) {
@@ -188,6 +218,7 @@ export class OutcomeEngine {
     const sag = new Float32Array(layer.moves.length);
     let longest = null;
     for (const span of spans) {
+      if (OUTCOME_NOT_JUDGED.test(layer.moves[span.start].type || '')) continue;
       const c = this._conditions(run, layer.moves[span.start]);
       const result = bridgeSag(run.inputs, { ...c, spanMm: span.spanMm, height: layer.height, factor: run.calibration.bridge });
       for (let i = span.start; i <= span.end; i++) {

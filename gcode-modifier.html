@@ -777,6 +777,21 @@ main { display: flex; flex: 1; overflow: hidden; }
 .analysis-config .field-row label { min-width: 60px; font-size: 11px; color: var(--text-dim); }
 .analysis-config .btn-sm { font-size: 10px; padding: 2px 6px; background: var(--bg-hover); border: 1px solid var(--border); border-radius: 3px; cursor: pointer; color: var(--text); }
 .analysis-empty { padding: 16px 8px; text-align: center; color: var(--text-dim); font-size: 12px; }
+.outcome-summary { padding: 8px; margin: 6px 0; font-size: 11px; border: 1px solid var(--border); border-left-width: 3px; border-radius: 4px; }
+.outcome-summary strong { font-size: 13px; }
+.outcome-fine { border-left-color: #22c55e; }
+.outcome-watch { border-left-color: #f59e0b; }
+.outcome-change { border-left-color: #ef4444; }
+.outcome-advanced { margin: 6px 0; font-size: 11px; }
+.outcome-advanced > summary { cursor: pointer; font-weight: 600; padding: 4px 0; }
+.outcome-advanced h4 { margin: 8px 0 4px; font-size: 10px; text-transform: uppercase; color: var(--text-dim); }
+.outcome-field { display: grid; grid-template-columns: 1fr 80px auto; gap: 2px 6px; align-items: center; margin-bottom: 4px; }
+.outcome-field input, .outcome-field select { width: 100%; min-width: 0; font-size: 11px; }
+.outcome-field .outcome-source { grid-column: 1 / 3; color: var(--text-dim); font-size: 10px; }
+.outcome-add, .outcome-measured, .outcome-actions { display: flex; flex-wrap: wrap; gap: 4px; align-items: center; margin-bottom: 4px; }
+.outcome-add label { width: 100%; }
+.outcome-add input { width: 90px; font-size: 11px; }
+.outcome-measured span { flex: 1; }
 .analysis-engine { border-bottom: 1px solid var(--border); }
 .analysis-engine-header { display: flex; align-items: center; gap: 6px; padding: 6px 4px; cursor: pointer; font-size: 12px; }
 .analysis-engine-header:hover { background: var(--bg-hover); }
@@ -1792,6 +1807,9 @@ main { display: flex; flex: 1; overflow: hidden; }
           <div class="panel-content" id="thresholdsContent">
           </div>
         </div>
+
+        <div id="outcomeSummary"></div>
+        <div id="outcomeAdvanced"></div>
 
         <div id="analysisResults">
           <div class="analysis-empty">Load a G-code file and run analysis</div>
@@ -6197,6 +6215,378 @@ function getMaterialProfile(type, overrides = {}) {
   return { ...base, ...overrides, type: overrides.type || base.type };
 }
 
+// Temperatures and part-cooling fan in effect over a print, as change events by line.
+
+function scanConditions(lines) {
+  const events = [];
+  let state = { nozzle: null, bed: null, chamber: null, fan: 0 };
+  for (let i = 0; i < lines.length; i++) {
+    if (lines[i].charCodeAt(0) !== 77) continue; // 'M'
+    const change = readCondition(lines[i]);
+    if (!change || state[change[0]] === change[1]) continue;
+    state = { ...state, [change[0]]: change[1] };
+    events.push({ ...state, lineIndex: i });
+  }
+  return events;
+}
+
+function readCondition(line) {
+  const command = line.split(';')[0].trim().toUpperCase();
+  const code = command.match(/^M(104|109|140|190|141|191|106|107)\b/)?.[1];
+  if (!code) return null;
+  const param = letter => {
+    const m = command.match(new RegExp('\\s' + letter + '\\s*([\\d.]+)'));
+    return m ? Number(m[1]) : null;
+  };
+  if (code === '106' || code === '107') {
+    const port = param('P');
+    if (port !== null && port !== 1) return null; // aux and chamber fans
+    if (code === '107') return ['fan', 0];
+    return ['fan', Math.min(1, (param('S') ?? 255) / 255)];
+  }
+  // Bambu's M109 also takes R (wait while cooling)
+  const value = param('S') ?? param('R');
+  if (value === null) return null;
+  if (code === '104' || code === '109') return value > 0 ? ['nozzle', value] : null;
+  if (code === '140' || code === '190') return ['bed', value];
+  return ['chamber', value > 0 ? value : null]; // S0 is heater off, not a 0 °C chamber
+}
+
+function conditionsAt(events, lineIndex) {
+  let lo = 0, hi = events.length;
+  while (lo < hi) {
+    const mid = (lo + hi) >> 1;
+    if (events[mid].lineIndex <= lineIndex) lo = mid + 1; else hi = mid;
+  }
+  if (lo === 0) return { nozzle: null, bed: null, chamber: null, fan: 0 };
+  const { nozzle, bed, chamber, fan } = events[lo - 1];
+  return { nozzle, bed, chamber, fan };
+}
+
+// The user's printer profile and the defaults behind every simulation input.
+
+
+
+const PROFILE_STORAGE_KEY = 'gcode_print_profile';
+const BED_GRIP_KPA = { 'textured-pei': 200, 'smooth-pei': 250, cool: 180, engineering: 220, glass: 150 };
+const DENSITY_BY_TYPE = { PLA: 1240, PETG: 1270, ABS: 1040, ASA: 1070, TPU: 1210, PC: 1200, Nylon: 1140, PA: 1140, PA6: 1140, PAHT: 1140 };
+
+const field = (key, label, group, unit, min, max, fallback, source) =>
+  ({ key, label, group, unit, min, max, fallback, source });
+const assumed = (key, label, group, unit, min, max, fallback) =>
+  field(key, label, group, unit, min, max, fallback, 'assumed');
+const fromMaterial = (key, label, unit, min, max, property) =>
+  field(key, label, 'Material', unit, min, max, m => m[property], 'material profile');
+
+// `fallback` is a value or a function of (material, valuesSoFar), so order matters.
+const PROFILE_FIELDS = [
+  assumed('roomTemp', 'Room temperature', 'Room and machine', '°C', 0, 60, 22),
+  field('chamberTemp', 'Chamber temperature', 'Room and machine', '°C', 0, 100, undefined, 'file or chamber type'),
+  assumed('hAir', 'Cooling in still air', 'Room and machine', 'W/m²K', 1, 200, 10),
+  assumed('hFan', 'Extra cooling at 100% fan', 'Room and machine', 'W/m²K', 0, 500, 34),
+  assumed('hContact', 'Heat flow into the strand below', 'Room and machine', 'W/m²K', 1, 5000, 200),
+  { ...assumed('bedSurface', 'Bed surface', 'Bed', '', null, null, 'textured-pei'), options: Object.keys(BED_GRIP_KPA) },
+  assumed('bedGrip', 'Bed grip strength', 'Bed', 'kPa', 1, 5000, (m, v) => BED_GRIP_KPA[v.bedSurface]),
+  assumed('density', 'Density', 'Material', 'kg/m³', 500, 3000, m => DENSITY_BY_TYPE[m.type.split('-')[0]] ?? 1200),
+  fromMaterial('heatCapacity', 'Heat capacity', 'J/kgK', 500, 4000, 'specificHeatCapacity'),
+  fromMaterial('conductivity', 'Heat conductivity', 'W/mK', 0.01, 5, 'thermalConductivity'),
+  fromMaterial('glassTransition', 'Glass transition', '°C', -50, 300, 'glassTransition'),
+  assumed('bondTemp', 'Bonding temperature', 'Material', '°C', 20, 350, (m, v) => v.glassTransition + 40),
+  fromMaterial('coldModulus', 'Stiffness when cold', 'MPa', 1, 50000, 'bendingModulus'),
+  assumed('hotModulus', 'Stiffness while hot', 'Material', 'MPa', 0.01, 1000, 1),
+  assumed('hotTension', 'Tension in a hot strand', 'Material', 'Pa', 10, 1e6, 1800),
+  fromMaterial('expansion', 'Thermal expansion', '1/°C', 1e-6, 1e-3, 'cte'),
+];
+
+function emptyProfile() {
+  return { version: 1, values: {}, measured: [] };
+}
+
+function acceptValue(spec, raw) {
+  if (spec.options) return spec.options.includes(raw) ? raw : null;
+  if (raw === null || String(raw).trim() === '') return null;
+  const n = Number(raw);
+  return Number.isFinite(n) && n >= spec.min && n <= spec.max ? n : null;
+}
+
+// Returns a new profile; an invalid or blank value goes back to the default.
+function setValue(profile, key, raw) {
+  const spec = PROFILE_FIELDS.find(f => f.key === key);
+  if (!spec) return profile;
+  const { [key]: _old, ...rest } = profile.values;
+  const value = acceptValue(spec, raw);
+  return { ...profile, values: value === null ? rest : { ...rest, [key]: value } };
+}
+
+function resolveInputs(partial, profile) {
+  const material = getMaterialProfile(partial.type, partial);
+  const values = {}, sources = {};
+  for (const spec of PROFILE_FIELDS) {
+    const own = Object.hasOwn(profile.values, spec.key);
+    const value = own ? profile.values[spec.key]
+      : typeof spec.fallback === 'function' ? spec.fallback(material, values) : spec.fallback;
+    if (value !== undefined) values[spec.key] = value;
+    sources[spec.key] = own ? 'yours' : spec.source;
+  }
+  return { values, sources };
+}
+
+function parseProfile(json) {
+  let data;
+  try {
+    data = JSON.parse(json);
+  } catch {
+    throw new Error('This is not a printer profile file.');
+  }
+  if (data?.version !== 1 || typeof data.values !== 'object' || data.values === null) {
+    throw new Error('This is not a printer profile file.');
+  }
+  const measured = Array.isArray(data.measured) ? data.measured.filter(e => e && typeof e.kind === 'string') : [];
+  return Object.entries(data.values).reduce(
+    (p, [key, raw]) => setValue(p, key, raw), { ...emptyProfile(), measured });
+}
+
+function loadProfile(storage) {
+  try {
+    const json = storage.getItem(PROFILE_STORAGE_KEY);
+    return json ? parseProfile(json) : emptyProfile();
+  } catch (err) {
+    console.warn('Saved printer profile ignored:', err.message);
+    return emptyProfile();
+  }
+}
+
+function saveProfile(storage, profile) {
+  storage.setItem(PROFILE_STORAGE_KEY, JSON.stringify(profile));
+}
+
+// Lumped cooling of one deposited strand. Widths and heights in mm, everything else SI and °C.
+
+const BED_WARMTH_HEIGHT_MM = 5; // how far up a heated bed still warms the air around the part
+
+function strandArea(width, height) {
+  const h = Math.min(height, width);
+  return ((width - h) * h + Math.PI * h * h / 4) * 1e-6;
+}
+
+// Heat paths per metre of strand (W/mK): to the air, and into the strand below.
+function conductances(inputs, { width, height, fan }) {
+  return {
+    air: (inputs.hAir + fan * inputs.hFan) * (width + 2 * height) * 1e-3,
+    below: inputs.hContact * width * 1e-3,
+  };
+}
+
+function timeConstant(inputs, strand) {
+  const { air, below } = conductances(inputs, strand);
+  const capacity = inputs.density * inputs.heatCapacity * strandArea(strand.width, strand.height);
+  return capacity / (air + (strand.contact ? below : 0));
+}
+
+function equilibrium(inputs, { airTemp, belowTemp, ...strand }) {
+  if (belowTemp === null) return airTemp;
+  const { air, below } = conductances(inputs, strand);
+  return (air * airTemp + below * belowTemp) / (air + below);
+}
+
+function temperatureAt(start, settle, tau, seconds) {
+  return settle + (start - settle) * Math.exp(-seconds / tau);
+}
+
+function secondsUntil(start, settle, tau, target) {
+  if (start <= target) return 0;
+  if (settle >= target) return Infinity;
+  return tau * Math.log((start - settle) / (target - settle));
+}
+
+function ambientAt(z, airTemp, bedTemp) {
+  if (bedTemp === null) return airTemp;
+  return airTemp + (bedTemp - airTemp) * Math.exp(-z / BED_WARMTH_HEIGHT_MM);
+}
+
+// What lies under each strand: distances to the layer below, bridge spans and overhang offsets.
+
+const TOUCHING_MM = 0.01;
+const cellKey = (gx, gy) => gx * 100003 + gy;
+
+function buildSegmentIndex(moves, times, cellMm = 2) {
+  const cells = new Map();
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i];
+    if (!m.extrude) continue;
+    const steps = Math.max(1, Math.ceil(Math.hypot(m.x2 - m.x1, m.y2 - m.y1) / (cellMm / 2)));
+    let last = null;
+    for (let s = 0; s <= steps; s++) {
+      const t = s / steps;
+      const key = cellKey(Math.floor((m.x1 + (m.x2 - m.x1) * t) / cellMm), Math.floor((m.y1 + (m.y2 - m.y1) * t) / cellMm));
+      if (key === last) continue;
+      last = key;
+      const list = cells.get(key);
+      if (list) list.push(i); else cells.set(key, [i]);
+    }
+  }
+  return { moves, times, cells, cellMm };
+}
+
+function distanceToSegment(x, y, m) {
+  const dx = m.x2 - m.x1, dy = m.y2 - m.y1;
+  const lengthSq = dx * dx + dy * dy;
+  const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - m.x1) * dx + (y - m.y1) * dy) / lengthSq));
+  return Math.hypot(x - m.x1 - t * dx, y - m.y1 - t * dy);
+}
+
+function nearestBelow(index, x, y) {
+  const gx = Math.floor(x / index.cellMm), gy = Math.floor(y / index.cellMm);
+  let distance = Infinity, nearest = -1;
+  for (let ix = gx - 1; ix <= gx + 1; ix++) {
+    for (let iy = gy - 1; iy <= gy + 1; iy++) {
+      const list = index.cells.get(cellKey(ix, iy));
+      if (!list) continue;
+      for (const i of list) {
+        const d = distanceToSegment(x, y, index.moves[i]);
+        if (d < distance) { distance = d; nearest = i; }
+      }
+    }
+  }
+  return nearest < 0 ? null : { distance, time: index.times[nearest] };
+}
+
+// Sample spacing is capped below the width so a single crossing strand cannot be stepped over.
+function sampleCount(move, width, stepMm) {
+  const length = Math.hypot(move.x2 - move.x1, move.y2 - move.y1);
+  return { count: Math.max(1, Math.ceil(length / Math.min(stepMm, width * 0.8))) };
+}
+
+// Unsupported runs that have support at both ends, carried across touching extrusions.
+// The span is how far the run reaches from its anchor, so a zigzag is not summed end to end.
+// `isHeld(x, y)` marks points held by something other than the layer below.
+function bridgeSpans(moves, index, width, stepMm = 0.5, isHeld = null) {
+  const spans = [];
+  let previous = null;       // last extrusion of the current chain
+  let anchor = null;         // last supported sample
+  let gap = false;
+  let reach = 0;             // farthest the current gap has got from the anchor
+
+  for (let i = 0; i < moves.length; i++) {
+    const m = moves[i];
+    if (!m.extrude) { previous = null; continue; }
+    if (!previous || Math.hypot(m.x1 - previous.x2, m.y1 - previous.y2) > TOUCHING_MM) {
+      anchor = null;
+      gap = false;
+    }
+    const { count } = sampleCount(m, width, stepMm);
+    for (let s = 0; s <= count; s++) {
+      const t = s / count;
+      const x = m.x1 + (m.x2 - m.x1) * t, y = m.y1 + (m.y2 - m.y1) * t;
+      const hit = nearestBelow(index, x, y);
+      const supported = (hit && hit.distance <= width / 2) || (isHeld !== null && isHeld(x, y));
+      const away = anchor ? Math.hypot(x - anchor.x, y - anchor.y) : 0;
+      if (supported) {
+        if (gap && anchor) spans.push({ start: anchor.move, end: i, spanMm: Math.max(reach, away) });
+        gap = false;
+        reach = 0;
+        anchor = { x, y, move: i };
+      } else {
+        gap = true;
+        reach = Math.max(reach, away);
+      }
+    }
+    previous = m;
+  }
+  return spans;
+}
+
+function strandSupport(move, index, width, stepMm = 0.5) {
+  const { count } = sampleCount(move, width, stepMm);
+  const distances = [];
+  for (let s = 0; s <= count; s++) {
+    const t = s / count;
+    const hit = nearestBelow(index, move.x1 + (move.x2 - move.x1) * t, move.y1 + (move.y2 - move.y1) * t);
+    distances.push(hit ? hit.distance : Infinity);
+  }
+  distances.sort((a, b) => a - b);
+  const mid = nearestBelow(index, (move.x1 + move.x2) / 2, (move.y1 + move.y2) / 2);
+  return { offset: distances[Math.floor(distances.length / 2)], belowTime: mid ? mid.time : null };
+}
+
+// Verdicts in real units: bond temperature, bridge sag, overhang angle and lifting.
+// The constants marked "assumed" are model choices, not measurements; measured results correct them.
+
+
+
+const GRAVITY = 9.81;
+const SAG_SETTLE_SECONDS = 4;   // assumed: how long a soft strand needs to reach full sag
+const PEEL_SHARE = 0.02;        // assumed: share of shrinkage stress that pulls at the corner
+const PEEL_LENGTH_MM = 30;      // assumed: footprint length over which the pull builds up
+const PEEL_HEIGHT_MM = 5;       // assumed: part height beyond which more layers add no pull
+const BRIM_GRIP = 1.5;          // assumed
+const REFERENCE_STRAND = { width: 0.42, height: 0.2, fan: 1 };
+
+function bondAt(inputs, { nozzle, substrate }) {
+  const interfaceTemp = (nozzle + substrate) / 2;
+  const verdict = interfaceTemp >= inputs.bondTemp ? 'fine'
+    : interfaceTemp < inputs.glassTransition + 10 ? 'change' : 'watch';
+  return { interfaceTemp, verdict };
+}
+
+// A soft strand over a gap: held by its stretch (string) and its stiffness (beam).
+function bridgeSag(inputs, { spanMm, width, height, fan, nozzle, airTemp, factor = 1 }) {
+  const L = spanMm * 1e-3, w = width * 1e-3, h = height * 1e-3;
+  const string = inputs.density * GRAVITY * L * L / (8 * inputs.hotTension);
+  const load = inputs.density * strandArea(width, height) * GRAVITY;
+  const beam = load * L ** 4 / (384 * inputs.hotModulus * 1e6 * w * h ** 3 / 12);
+  const tau = timeConstant(inputs, { width, height, fan, contact: false });
+  const softSeconds = secondsUntil(nozzle, airTemp, tau, inputs.glassTransition);
+  const settled = 1 - Math.exp(-softSeconds / SAG_SETTLE_SECONDS);
+  const sagMm = string > 0 ? factor * settled / (1 / string + 1 / beam) * 1000 : 0;
+  const verdict = sagMm <= height ? 'fine' : sagMm <= 3 * height ? 'watch' : 'change';
+  return { sagMm, softSeconds, verdict };
+}
+
+function overhangOf(inputs, { offset, width, height, cleanAngle = null }) {
+  const angleDeg = Math.atan(offset / height) * 180 / Math.PI;
+  const unsupported = Math.min(1, offset / width);
+  const verdict = unsupported <= 0.5 || (cleanAngle !== null && angleDeg <= cleanAngle) ? 'fine'
+    : unsupported <= 0.75 ? 'watch' : 'change';
+  return { angleDeg, unsupported, verdict };
+}
+
+function liftOn(inputs, { halfLengthMm, heightMm, airTemp, hasBrim, factor = 1 }) {
+  const stress = inputs.coldModulus * 1e6 * inputs.expansion * Math.max(0, inputs.glassTransition - airTemp);
+  const pullKpa = factor * stress * PEEL_SHARE * Math.tanh(halfLengthMm / PEEL_LENGTH_MM)
+    * Math.min(1, heightMm / PEEL_HEIGHT_MM) / 1000;
+  const gripKpa = inputs.bedGrip * (hasBrim ? BRIM_GRIP : 1);
+  const ratio = pullKpa / gripKpa;
+  return { pullKpa, gripKpa, ratio, verdict: ratio < 0.6 ? 'fine' : ratio < 1 ? 'watch' : 'change' };
+}
+
+const positive = (...values) => values.every(v => Number.isFinite(v) && v > 0);
+
+function calibrate(inputs, measured, nozzle) {
+  const ratios = [];
+  let overhang = null, lift = 1, liftSeen = false;
+  for (const entry of measured) {
+    if (entry.kind === 'bridge' && positive(entry.spanMm) && Number.isFinite(entry.sagMm) && entry.sagMm >= 0) {
+      const estimate = bridgeSag(inputs, { ...REFERENCE_STRAND, spanMm: entry.spanMm, nozzle, airTemp: inputs.roomTemp }).sagMm;
+      if (estimate > 0) ratios.push(Math.max(entry.sagMm, 0.05) / estimate);
+    } else if (entry.kind === 'overhang' && positive(entry.angleDeg)) {
+      overhang = Math.max(overhang ?? 0, entry.angleDeg);
+    } else if (entry.kind === 'lift' && positive(entry.halfLengthMm, entry.heightMm)) {
+      const { ratio } = liftOn(inputs, { ...entry, airTemp: inputs.roomTemp, hasBrim: false, factor: lift });
+      if (ratio <= 0) continue;
+      lift = entry.lifted ? Math.max(lift, 1.05 * lift / ratio) : Math.min(lift, 0.95 * lift / ratio);
+      liftSeen = true;
+    }
+  }
+  const mean = ratios.length ? Math.exp(ratios.reduce((s, r) => s + Math.log(r), 0) / ratios.length) : 1;
+  return {
+    bridge: Math.max(0.1, Math.min(10, mean)),
+    overhang,
+    lift,
+    calibrated: { bridge: ratios.length > 0, overhang: overhang !== null, lift: liftSeen },
+  };
+}
+
 // ===== MOTION ANALYZER =====
 class MotionAnalyzer {
   constructor(profile = {}) {
@@ -6798,6 +7188,11 @@ class AnalysisManager {
     }
   }
 
+  invalidate(engineName) {
+    this._analyzed.delete(engineName);
+    this._statsCache = {};
+  }
+
   isAnalyzed(engineName) {
     return this._analyzed.has(engineName);
   }
@@ -6965,9 +7360,6 @@ class AnalysisManager {
 class StructuralAnalyzer {
   constructor() {
     this.name = 'structural';
-    this._bondResults = new Map();
-    this._overhangScores = new Map();
-    this._bridgeScores = new Map();
     this._findings = [];
     this._profile = null;
     this._thresholds = { ...DEFAULT_THRESHOLDS };
@@ -7073,58 +7465,12 @@ class StructuralAnalyzer {
     return total;
   }
 
-  _coolingScore(layerTime, material) {
-    const minTime = material.minLayerTime || 8;
-    if (layerTime < 1.0) return 0.2;
-    if (layerTime < minTime * 0.5) return 0.5;
-    if (layerTime > minTime) return 1.0;
-    return 0.5 + 0.5 * (layerTime - minTime * 0.5) / (minTime * 0.5);
-  }
-
   // --- Fan State Tracking ---
-
-  _parseFanStates(lines) {
-    const states = {};
-    let currentLayer = -1;
-    let currentSpeed = 0;
-    let hasFanCommand = false;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      const layerMatch = trimmed.match(/^;LAYER:(\d+)/);
-      if (layerMatch) {
-        currentLayer = parseInt(layerMatch[1], 10);
-        if (hasFanCommand) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      const m106 = trimmed.match(/^M106\s+S([\d.]+)/i);
-      if (m106) {
-        currentSpeed = parseFloat(m106[1]) / 255;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      if (trimmed.match(/^M107/i)) {
-        currentSpeed = 0;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = 0;
-        }
-      }
-    }
-    return states;
-  }
 
   // --- Main Analysis ---
 
   analyze(layerMoves, profile) {
-    this._bondResults.clear();
     this._findings = [];
-    this._gridCache = new Map();
     this._profile = profile;
 
     const materialType = profile.material?.type || 'PLA';
@@ -7162,10 +7508,8 @@ class StructuralAnalyzer {
       if (!moves || moves.length === 0) continue;
 
       const grid = this._buildSpatialGrid(moves, cellSize);
-      this._gridCache.set(layerNum, grid);
       const consistency = this._calcExtrusionConsistency(moves);
       const layerTime = this._estimateLayerTime(moves);
-      const coolScore = this._coolingScore(layerTime, material);
 
       // Track per-layer aggregates for findings
       let worstOverlap = 1.0;
@@ -7176,25 +7520,17 @@ class StructuralAnalyzer {
       let worstConsist = 1.0;
       let worstConsistMove = null;
 
-      const scores = [];
       for (let i = 0; i < moves.length; i++) {
         if (!moves[i].extrude) {
-          scores.push(1.0);
           continue;
         }
         if (prevGrid === null) {
-          scores.push(1.0);
           continue;
         }
 
         const overlap = this._calcOverlap(moves[i], prevGrid, cellSize);
         const consist = consistency.get(i) ?? 1.0;
 
-        // Overlap is the primary structural factor. Without material below,
-        // consistency and cooling cannot compensate. Gate the score by overlap.
-        const baseBond = overlap * 0.5 + consist * 0.25 + coolScore * 0.25;
-        const bond = baseBond * Math.min(1, overlap + 0.3);
-        scores.push(Math.max(0, Math.min(1, bond)));
 
         // Track worst overlap for layer-level finding
         const overlapThresh = thresholds['layer-bond-overlap'] || {};
@@ -7218,7 +7554,6 @@ class StructuralAnalyzer {
         }
       }
 
-      this._bondResults.set(layerNum, scores);
 
       // Generate aggregated per-layer findings (not per-move)
       if (worstOverlapMove) {
@@ -7266,7 +7601,6 @@ class StructuralAnalyzer {
     this._mergeConsecutiveFindings('extrusion');
 
     this._analyzeWallIntegrity(layerMoves, thresholds);
-    this._analyzeOverhangs(layerMoves, thresholds, profile);
   }
 
   _mergeConsecutiveFindings(category) {
@@ -7517,268 +7851,6 @@ class StructuralAnalyzer {
 
   // --- Overhang & Bridge Detection ---
 
-  _analyzeOverhangs(layerMoves, thresholds, profile) {
-    const cellSize = 0.8;
-    const layerNums = Object.keys(layerMoves).map(Number).sort((a, b) => a - b);
-    let prevGrid = null;
-    let prevGapDepth = new Map();
-
-    // Parse fan states and material for risk formula
-    let fanStates = {};
-    if (profile && profile._parsedLines) {
-      fanStates = this._parseFanStates(profile._parsedLines);
-    }
-    const materialType = profile?.material?.type || 'PLA';
-    const material = getMaterialProfile(materialType, profile?.material || {});
-    const MAX_GAP_DEPTH = 8;
-    const MAX_SAFE_SPAN = 50;
-    const optimalSpeed = material.optimalBridgeSpeed || 20;
-
-    for (const layerNum of layerNums) {
-      const moves = layerMoves[layerNum];
-      if (!moves || moves.length === 0) continue;
-
-      const grid = this._gridCache.get(layerNum) || this._buildSpatialGrid(moves, cellSize);
-
-      if (prevGrid === null) {
-        const zeros = moves.map(() => 0);
-        this._overhangScores.set(layerNum, zeros);
-        this._bridgeScores.set(layerNum, zeros);
-        prevGrid = grid;
-        continue;
-      }
-
-      const overhangScores = [];
-      const bridgeScores = [];
-      const currentGapDepth = new Map();
-      let worstOverhang = 0;
-      let worstOverhangMove = null;
-      let worstOverhangIdx = 0;
-      let highOverhangCount = 0;
-      const bridgeRun = [];
-
-      // Fan speed for this layer (walk back to find most recent setting)
-      let fanSpeed = 0;
-      for (let l = layerNum; l >= 0; l--) {
-        if (fanStates[l] !== undefined) { fanSpeed = fanStates[l]; break; }
-      }
-
-      const coolingFactor = fanSpeed * (material.coolingSensitivity || 0.5);
-      const materialPenalty = 1 - (material.adhesionCoefficient || 0.7);
-
-      for (let i = 0; i < moves.length; i++) {
-        if (!moves[i].extrude) {
-          overhangScores.push(0);
-          bridgeScores.push(0);
-          if (bridgeRun.length > 0) {
-            this._emitBridgeFinding(layerNum, bridgeRun);
-            bridgeRun.length = 0;
-          }
-          continue;
-        }
-
-        const cells = this._rasterizeLineInt(moves[i].x1, moves[i].y1, moves[i].x2, moves[i].y2);
-
-        let overlapping = 0;
-        if (cells.length > 0) {
-          for (const key of cells) {
-            if (prevGrid.has(key)) overlapping++;
-          }
-        }
-        const overlap = cells.length > 0 ? overlapping / cells.length : 1.0;
-        const overhang = 1 - overlap;
-        overhangScores.push(overhang);
-
-        // Per-cell gap depth
-        for (const cell of cells) {
-          const hasBelow = prevGrid.has(cell);
-          const prevDepth = prevGapDepth.get(cell) || 0;
-          let depth;
-          if (hasBelow && prevDepth === 0) {
-            depth = 0;
-          } else if (!hasBelow) {
-            depth = Math.min(prevDepth + 1, MAX_GAP_DEPTH);
-          } else {
-            depth = Math.min(prevDepth + 1, MAX_GAP_DEPTH);
-          }
-          currentGapDepth.set(cell, depth);
-        }
-
-        // Compute unsupported span along this move's path
-        const { spanMm, avgRunDepth } = this._unsupportedSpan(cells, currentGapDepth);
-
-        if (spanMm < 2) {
-          bridgeScores.push(0);
-          if (bridgeRun.length > 0) {
-            this._emitBridgeFinding(layerNum, bridgeRun);
-            bridgeRun.length = 0;
-          }
-        } else {
-          const moveSpeed = (moves[i].feedRate || 1500) / 60;
-          const speedRatio = moveSpeed / optimalSpeed;
-          const speedPenalty = Math.min(1, Math.abs(speedRatio - 1) * 0.8);
-
-          const spanFactor = Math.min(1, spanMm / MAX_SAFE_SPAN);
-          const depthFactor = Math.min(1, avgRunDepth / MAX_GAP_DEPTH);
-
-          const risk = spanFactor * 0.35
-                     + depthFactor * 0.25
-                     + (1 - coolingFactor) * 0.20
-                     + materialPenalty * 0.10
-                     + speedPenalty * 0.10;
-
-          bridgeScores.push(Math.min(1, risk));
-
-          // Only track bridge runs for wall/perimeter moves, not infill
-          const bType = (moves[i].type || '').toUpperCase();
-          const bIsInfill = bType.includes('FILL') || bType.includes('SPARSE')
-            || bType.includes('GRID') || bType.includes('GYROID')
-            || bType.includes('HONEYCOMB') || bType.includes('LIGHTNING')
-            || bType === 'SOLID' || bType === 'TOP' || bType === 'BOTTOM';
-          if (spanMm > 5 && !bIsInfill) {
-            bridgeRun.push({ move: moves[i], index: i });
-          } else {
-            if (bridgeRun.length > 0) {
-              this._emitBridgeFinding(layerNum, bridgeRun);
-              bridgeRun.length = 0;
-            }
-          }
-        }
-
-        if (overhang > 0.4) {
-          // Skip infill/solid-fill moves — cross-hatch infill alternates angles
-          // between layers by design, so grid overlap is naturally low but NOT
-          // an overhang. Also skip top/bottom surfaces (same pattern, just denser).
-          const mType = (moves[i].type || '').toUpperCase();
-          const isInfill = mType.includes('FILL') || mType.includes('SPARSE')
-            || mType.includes('GRID') || mType.includes('GYROID')
-            || mType.includes('HONEYCOMB') || mType.includes('LIGHTNING')
-            || mType === 'SOLID' || mType === 'TOP' || mType === 'BOTTOM';
-          if (!isInfill) {
-            highOverhangCount++;
-            if (overhang > worstOverhang) {
-              worstOverhang = overhang;
-              worstOverhangMove = moves[i];
-              worstOverhangIdx = i;
-            }
-          }
-        }
-      }
-
-      if (bridgeRun.length > 0) {
-        this._emitBridgeFinding(layerNum, bridgeRun);
-      }
-
-      this._overhangScores.set(layerNum, overhangScores);
-      this._bridgeScores.set(layerNum, bridgeScores);
-
-      if (worstOverhangMove && worstOverhang > 0.4) {
-        const severity = worstOverhang > 0.75 ? 'critical' : worstOverhang > 0.6 ? 'warning' : 'info';
-        this._addFinding(severity, 'overhang', layerNum, worstOverhangIdx, worstOverhangMove,
-          severity === 'critical' ? 'Severe overhang' : severity === 'warning' ? 'Significant overhang' : 'Moderate overhang',
-          `Layer ${layerNum}: ${highOverhangCount} moves with >${(0.4 * 100).toFixed(0)}% overhang (worst: ${(worstOverhang * 100).toFixed(0)}% unsupported).`,
-          worstOverhang > 0.6 ? 'Add supports or reorient the model to reduce overhang angle.' : 'Minor overhang — likely printable with adequate cooling.',
-          { worstOverhang, affectedMoves: highOverhangCount });
-      }
-
-      prevGrid = grid;
-      prevGapDepth = currentGapDepth;
-    }
-
-    this._mergeConsecutiveFindings('overhang');
-    this._mergeConsecutiveFindings('bridge');
-  }
-
-  _nearestSupportDist(x, y, gapDepthMap) {
-    const { minX, minY, cellSize, gridW, gridH } = this._gridParams;
-    const startGx = Math.floor((x - minX) / cellSize);
-    const startGy = Math.floor((y - minY) / cellSize);
-    if (startGx < 0 || startGx >= gridW || startGy < 0 || startGy >= gridH) return 0;
-
-    const startIdx = startGy * gridW + startGx;
-    if (!gapDepthMap.has(startIdx) || gapDepthMap.get(startIdx) === 0) return 0;
-
-    const maxSteps = Math.ceil(60 / cellSize);
-    const visited = new Set();
-    visited.add(startIdx);
-    let queue = [startIdx];
-    let dist = 0;
-
-    while (queue.length > 0 && dist < maxSteps) {
-      dist++;
-      const next = [];
-      for (const idx of queue) {
-        const gy = Math.floor(idx / gridW);
-        const gx = idx - gy * gridW;
-        const neighbors = [
-          gx > 0 ? idx - 1 : -1,
-          gx < gridW - 1 ? idx + 1 : -1,
-          gy > 0 ? idx - gridW : -1,
-          gy < gridH - 1 ? idx + gridW : -1,
-        ];
-        for (const nIdx of neighbors) {
-          if (nIdx < 0 || visited.has(nIdx)) continue;
-          visited.add(nIdx);
-          if (!gapDepthMap.has(nIdx) || gapDepthMap.get(nIdx) === 0) {
-            return dist * cellSize;
-          }
-          next.push(nIdx);
-        }
-      }
-      queue = next;
-    }
-
-    return maxSteps * cellSize;
-  }
-
-  _unsupportedSpan(cells, gapDepthMap) {
-    let maxRun = 0;
-    let maxRunDepthSum = 0;
-    let currentRun = 0;
-    let currentDepthSum = 0;
-
-    for (const cell of cells) {
-      const depth = gapDepthMap.get(cell) || 0;
-      if (depth > 0) {
-        currentRun++;
-        currentDepthSum += depth;
-      } else {
-        if (currentRun > maxRun) {
-          maxRun = currentRun;
-          maxRunDepthSum = currentDepthSum;
-        }
-        currentRun = 0;
-        currentDepthSum = 0;
-      }
-    }
-    if (currentRun > maxRun) {
-      maxRun = currentRun;
-      maxRunDepthSum = currentDepthSum;
-    }
-
-    const cellSize = this._gridParams.cellSize;
-    return {
-      spanMm: maxRun * cellSize,
-      avgRunDepth: maxRun > 0 ? maxRunDepthSum / maxRun : 0,
-    };
-  }
-
-  _emitBridgeFinding(layerNum, run) {
-    let totalSpan = 0;
-    for (const r of run) {
-      totalSpan += Math.hypot(r.move.x2 - r.move.x1, r.move.y2 - r.move.y1);
-    }
-    if (totalSpan < 2) return; // ignore tiny gaps
-
-    const severity = totalSpan > 50 ? 'critical' : totalSpan > 20 ? 'warning' : 'info';
-    const midRun = run[Math.floor(run.length / 2)];
-    this._addFinding(severity, 'bridge', layerNum, midRun.index, midRun.move,
-      `Bridge span: ${totalSpan.toFixed(1)}mm`,
-      `Layer ${layerNum}: ${run.length} unsupported moves spanning ${totalSpan.toFixed(1)}mm.`,
-      totalSpan > 20 ? 'Reduce bridge length, add supports, or increase cooling for bridge layers.' : 'Short bridge — likely printable with adequate cooling.',
-      { spanLength: totalSpan, moveCount: run.length });
-  }
-
   _clusterPoints(points, radius) {
     const visited = new Set();
     const clusters = [];
@@ -7802,28 +7874,11 @@ class StructuralAnalyzer {
   // --- Engine Interface ---
 
   getSupportedOverlays() {
-    return [
-      { id: 'layer-bond', label: 'Layer Bond Strength', unit: '%' },
-      { id: 'overhang-severity', label: 'Overhang Severity', unit: '%' },
-      { id: 'bridge', label: 'Bridge Risk', unit: '%' },
-    ];
+    return [];
   }
 
-  getOverlayData(overlayId, layerNum, moveIndex) {
-    if (overlayId === 'overhang-severity') {
-      const scores = this._overhangScores.get(layerNum);
-      if (!scores || moveIndex >= scores.length) return 0;
-      return scores[moveIndex];
-    }
-    if (overlayId === 'bridge') {
-      const scores = this._bridgeScores.get(layerNum);
-      if (!scores || moveIndex >= scores.length) return 0;
-      return scores[moveIndex];
-    }
-    if (overlayId !== 'layer-bond') return 0;
-    const scores = this._bondResults.get(layerNum);
-    if (!scores || moveIndex >= scores.length) return 0;
-    return scores[moveIndex];
+  getOverlayData() {
+    return 0;
   }
 
   getFindings() {
@@ -7831,19 +7886,13 @@ class StructuralAnalyzer {
   }
 
   clear() {
-    this._bondResults.clear();
-    this._overhangScores.clear();
-    this._bridgeScores.clear();
     this._findings = [];
-    this._gridCache = null;
   }
 
   // --- Async Analysis (non-blocking, yields between phases) ---
 
   async analyzeAsync(layerMoves, profile, onProgress) {
-    this._bondResults.clear();
     this._findings = [];
-    this._gridCache = new Map();
     this._profile = profile;
 
     const materialType = profile.material?.type || 'PLA';
@@ -7883,10 +7932,8 @@ class StructuralAnalyzer {
       if (!moves || moves.length === 0) { layerIdx++; continue; }
 
       const grid = this._buildSpatialGrid(moves, cellSize);
-      this._gridCache.set(layerNum, grid);
       const consistency = this._calcExtrusionConsistency(moves);
       const layerTime = this._estimateLayerTime(moves);
-      const coolScore = this._coolingScore(layerTime, material);
 
       let worstOverlap = 1.0;
       let worstOverlapMove = null;
@@ -7896,23 +7943,17 @@ class StructuralAnalyzer {
       let worstConsist = 1.0;
       let worstConsistMove = null;
 
-      const scores = [];
       for (let i = 0; i < moves.length; i++) {
         if (!moves[i].extrude) {
-          scores.push(1.0);
           continue;
         }
         if (prevGrid === null) {
-          scores.push(1.0);
           continue;
         }
 
         const overlap = this._calcOverlap(moves[i], prevGrid, cellSize);
         const consist = consistency.get(i) ?? 1.0;
 
-        const baseBond = overlap * 0.5 + consist * 0.25 + coolScore * 0.25;
-        const bond = baseBond * Math.min(1, overlap + 0.3);
-        scores.push(Math.max(0, Math.min(1, bond)));
 
         const overlapThresh = thresholds['layer-bond-overlap'] || {};
         if (overlap < (overlapThresh.warning ?? 0.60)) {
@@ -7934,7 +7975,6 @@ class StructuralAnalyzer {
         }
       }
 
-      this._bondResults.set(layerNum, scores);
 
       if (worstOverlapMove) {
         const overlapThresh = thresholds['layer-bond-overlap'] || {};
@@ -7996,7 +8036,6 @@ class StructuralAnalyzer {
     await new Promise(r => setTimeout(r, 0));
 
     // Overhangs (uses cached grids, so fast)
-    this._analyzeOverhangs(layerMoves, thresholds, profile);
 
     if (onProgress) onProgress(1.0);
   }
@@ -8782,176 +8821,10 @@ class ThermalAnalyzer {
       }
     }
 
-    // Warp failure prediction (grid-based aggregate analysis)
-    this._analyzeWarpFailure(layerMoves, layerNums, material, chamberType);
-
     // Merge consecutive findings for each category
     this._mergeConsecutiveFindings('cooling-time');
     this._mergeConsecutiveFindings('heat-accumulation');
     this._mergeConsecutiveFindings('cooling-effectiveness');
-  }
-
-  _analyzeWarpFailure(layerMoves, layerNums, material, chamberType) {
-    if (this._warpGrids.size === 0) return;
-
-    // Step A: Compute cumulative averaged warp across all layers
-    // Find the grid dimensions from the first available grid
-    const firstGrid = this._warpGrids.values().next().value;
-    const { gridW, gridH, minX, minY, gridRes } = firstGrid;
-    const totalCells = gridW * gridH;
-
-    const warpSum = new Float32Array(totalCells);
-    const warpCount = new Uint16Array(totalCells);
-    let worstLayerNum = 0;
-    let worstLayerPeak = 0;
-
-    // Running cumulative average — track which layer produces the worst peak
-    for (const layerNum of layerNums) {
-      const grid = this._warpGrids.get(layerNum);
-      if (!grid) continue;
-
-      for (let idx = 0; idx < totalCells; idx++) {
-        const risk = grid.warpRisk[idx] || 0;
-        if (risk > 0 || grid.extrusionCount[idx] > 0) {
-          warpSum[idx] += risk;
-          warpCount[idx]++;
-        }
-      }
-
-      // Check running peak after this layer
-      for (let idx = 0; idx < totalCells; idx++) {
-        if (warpCount[idx] > 0) {
-          const avg = warpSum[idx] / warpCount[idx];
-          if (avg > worstLayerPeak) {
-            worstLayerPeak = avg;
-            worstLayerNum = layerNum;
-          }
-        }
-      }
-    }
-
-    // Step B: Compute aggregate metrics
-    let peakWarp = 0;
-    let peakCellIdx = 0;
-    let printedCells = 0;
-    let warnCells = 0;
-
-    // Material-adjusted thresholds (Step C — compute early for coverage calc)
-    const adhesion = material.adhesionCoefficient || 0.7;
-    const chamberScale = chamberType === 'heated' ? 2.0 : chamberType === 'enclosed' ? 1.5 : 1.0;
-    const warnThreshold = 0.4 * adhesion * chamberScale;
-    const critThreshold = 0.8 * adhesion * chamberScale;
-
-    for (let idx = 0; idx < totalCells; idx++) {
-      if (warpCount[idx] === 0) continue;
-      printedCells++;
-      const avg = warpSum[idx] / warpCount[idx];
-      if (avg > peakWarp) {
-        peakWarp = avg;
-        peakCellIdx = idx;
-      }
-      if (avg > warnThreshold) warnCells++;
-    }
-
-    if (printedCells === 0) return;
-
-    const warpCoverage = warnCells / printedCells;
-
-    // Convert peak cell to XY coordinates
-    const peakGy = Math.floor(peakCellIdx / gridW);
-    const peakGx = peakCellIdx % gridW;
-    const peakX = minX + peakGx * gridRes;
-    const peakY = minY + peakGy * gridRes;
-
-    // Find nearest extrusion move on worst layer for finding location
-    const worstMoves = layerMoves[worstLayerNum];
-    let refMove = null;
-    let refMoveIdx = 0;
-    if (worstMoves) {
-      let bestDist = Infinity;
-      for (let mi = 0; mi < worstMoves.length; mi++) {
-        const m = worstMoves[mi];
-        if (!m.extrude) continue;
-        const mx = (m.x1 + m.x2) / 2, my = (m.y1 + m.y2) / 2;
-        const d = Math.hypot(mx - peakX, my - peakY);
-        if (d < bestDist) { bestDist = d; refMove = m; refMoveIdx = mi; }
-      }
-    }
-    if (!refMove) {
-      // Fallback: use first extrusion move on any layer
-      for (const ln of layerNums) {
-        const moves = layerMoves[ln];
-        if (!moves) continue;
-        refMove = moves.find(m => m.extrude) || moves[0];
-        if (refMove) { worstLayerNum = ln; break; }
-      }
-      if (!refMove) return;
-    }
-
-    const materialName = material.type || 'unknown';
-    const layerHeight = 0.2; // default layer height
-
-    // Step D: Generate findings (at most 3)
-    const suggestions = this._warpSuggestion(material, chamberType, peakWarp);
-
-    // 1. Bed adhesion failure
-    if (peakWarp > critThreshold) {
-      this._addFinding('critical', 'warp-failure', worstLayerNum, refMoveIdx, refMove,
-        'Print likely to fail — warp exceeds bed adhesion capacity',
-        `Peak averaged warp ${peakWarp.toFixed(2)}mm (threshold ${critThreshold.toFixed(2)}mm for ${materialName}). ` +
-        `${(warpCoverage * 100).toFixed(0)}% of footprint affected.`,
-        suggestions,
-        { failureMode: 'bed-adhesion', peakWarp, warpCoverage, material: materialName });
-    } else if (peakWarp > warnThreshold) {
-      this._addFinding('warning', 'warp-failure', worstLayerNum, refMoveIdx, refMove,
-        'Warping risk — possible bed adhesion issues',
-        `Peak averaged warp ${peakWarp.toFixed(2)}mm (threshold ${warnThreshold.toFixed(2)}mm for ${materialName}). ` +
-        `${(warpCoverage * 100).toFixed(0)}% of footprint affected.`,
-        suggestions,
-        { failureMode: 'bed-adhesion', peakWarp, warpCoverage, material: materialName });
-    }
-
-    // 2. Nozzle collision — peakWarp > 1.5× layer height
-    if (peakWarp > 1.5 * layerHeight) {
-      this._addFinding('critical', 'warp-failure', worstLayerNum, refMoveIdx, refMove,
-        'Warp may cause nozzle collision — warped edge exceeds layer height',
-        `Peak warp ${peakWarp.toFixed(2)}mm exceeds ${(1.5 * layerHeight).toFixed(2)}mm (1.5× layer height ${layerHeight}mm).`,
-        suggestions,
-        { failureMode: 'nozzle-collision', peakWarp, layerHeight, material: materialName });
-    }
-
-    // 3. Dimensional failure — coverage above threshold
-    if (warpCoverage > 0.5) {
-      this._addFinding('critical', 'warp-failure', worstLayerNum, refMoveIdx, refMove,
-        `${(warpCoverage * 100).toFixed(0)}% of print footprint shows significant warping`,
-        `More than half of the printed area exceeds the warp warning threshold (${warnThreshold.toFixed(2)}mm).`,
-        suggestions,
-        { failureMode: 'dimensional', warpCoverage, peakWarp, material: materialName });
-    } else if (warpCoverage > 0.3) {
-      this._addFinding('warning', 'warp-failure', worstLayerNum, refMoveIdx, refMove,
-        `${(warpCoverage * 100).toFixed(0)}% of print footprint shows significant warping`,
-        `A substantial portion of the printed area exceeds the warp warning threshold (${warnThreshold.toFixed(2)}mm).`,
-        suggestions,
-        { failureMode: 'dimensional', warpCoverage, peakWarp, material: materialName });
-    }
-
-    // Safe result — if no warp-failure findings were generated
-    const warpFindings = this._findings.filter(f => f.category === 'warp-failure');
-    if (warpFindings.length === 0) {
-      this._addFinding('info', 'warp-failure', worstLayerNum, refMoveIdx, refMove,
-        `Warping within safe limits for ${materialName}`,
-        `Peak averaged warp ${peakWarp.toFixed(2)}mm is below warning threshold (${warnThreshold.toFixed(2)}mm).`,
-        'No action needed.',
-        { failureMode: 'none', peakWarp, warpCoverage, material: materialName });
-    }
-  }
-
-  _warpSuggestion(material, chamberType, peakWarp) {
-    const tips = ['Add a brim (10-15mm)'];
-    if (chamberType === 'open') tips.push('Use an enclosed or heated chamber');
-    if ((material.cte || 0) > 70e-6) tips.push('Consider a lower-CTE variant (e.g. PLA-CF)');
-    if (peakWarp > 1.0) tips.push('Reduce part size or split into smaller pieces');
-    return tips.join('. ') + '.';
   }
 
   _addFinding(severity, category, layerNum, moveIndex, move, title, description, suggestion, metadata) {
@@ -10454,6 +10327,469 @@ class FlowAnalyzer {
   }
 }
 
+// "Will It Print": runs the print simulation over a sliced file and reports in real units.
+
+
+
+
+
+
+
+
+const OUTCOME_CELL_MM = 1;
+const OUTCOME_ISLAND_MM = 2;
+const OUTCOME_DEFAULT_WIDTH = 0.42;
+const OUTCOME_DEFAULT_HEIGHT = 0.2;
+const OUTCOME_MOVES_PER_YIELD = 4000;
+// Slicers leave a release gap above supports, and space support lines apart
+const OUTCOME_SUPPORT_GAP_MM = 0.5;
+const OUTCOME_SUPPORT_REACH_MM = 1.5;
+// Purge towers, supports and bed aids are sacrificial: they hold things up but are not judged
+const OUTCOME_NOT_JUDGED = /PRIME|TOWER|WIPE|FLUSH|SUPPORT|SKIRT|BRIM/i;
+const OUTCOME_CHAMBER_AIR = { enclosed: 35, heated: 60 };
+const OUTCOME_SEVERITY = { watch: 'warning', change: 'critical' };
+const OUTCOME_FIXES = {
+  bonding: 'Raise the nozzle temperature or lower part fan for these layers.',
+  bridge: 'Add supports under this span, or slow the bridge and raise fan.',
+  overhang: 'Add supports, reorient the part, or slow overhang walls and raise fan.',
+  lifting: 'Add a brim (or a raft for the worst cases), or use an enclosure.',
+};
+
+class OutcomeEngine {
+  constructor() {
+    this.name = 'outcome';
+    this._runId = 0;
+    this.clear();
+  }
+
+  getSupportedOverlays() {
+    return [
+      { id: 'interface-temp', label: 'Interface Temperature', unit: '°C', invert: true },
+      { id: 'sag', label: 'Bridge Sag', unit: 'mm' },
+    ];
+  }
+
+  getOverlayData(overlayId, layerNum, moveIndex) {
+    const layers = overlayId === 'sag' ? this._sag : overlayId === 'interface-temp' ? this._interface : null;
+    return layers?.get(Number(layerNum))?.[moveIndex] || 0;
+  }
+
+  getFindings() { return [...this._findings]; }
+
+  getSummary() { return this._summary; }
+
+  clear() {
+    this._findings = [];
+    this._interface = new Map();
+    this._sag = new Map();
+    this._summary = { analyzed: false, verdict: null, counts: { change: 0, watch: 0 }, calibrated: {}, assumed: [], material: null };
+  }
+
+  analyze(layerMoves, profile) {
+    for (const _ of this._run(layerMoves, profile)) { /* run to completion */ }
+  }
+
+  async analyzeAsync(layerMoves, profile, onProgress) {
+    const steps = this._run(layerMoves, profile);
+    let step = steps.next();
+    const runId = this._runId;
+    while (!step.done) {
+      if (onProgress) onProgress(step.value);
+      await new Promise(resolve => setTimeout(resolve, 0));
+      if (runId !== this._runId) return; // a newer run replaced this one
+      step = steps.next();
+    }
+    if (onProgress) onProgress(1);
+  }
+
+  *_run(layerMoves, profile) {
+    this.clear();
+    this._runId++;
+    const layerNums = Object.keys(layerMoves).map(Number)
+      .filter(n => layerMoves[n]?.some(m => m.extrude))
+      .sort((a, b) => a - b);
+    if (layerNums.length === 0) return;
+
+    const run = this._prepare(profile);
+    const zByNumber = new Map((profile._layers || []).map(l => [l.number, l.zHeight]));
+    const worst = [];      // one entry per category per layer
+    let clock = 0, z = 0, below = null, pending = 0, supports = [];
+
+    for (let li = 0; li < layerNums.length; li++) {
+      const layerNum = layerNums[li];
+      const moves = layerMoves[layerNum];
+      const given = zByNumber.get(layerNum);
+      const layerZ = given > z ? given : z + OUTCOME_DEFAULT_HEIGHT;
+      const height = layerZ - z <= 1 ? layerZ - z : OUTCOME_DEFAULT_HEIGHT;
+      z = layerZ;
+
+      const times = new Float64Array(moves.length);
+      for (let i = 0; i < moves.length; i++) {
+        const m = moves[i];
+        clock += Math.hypot(m.x2 - m.x1, m.y2 - m.y1) / ((m.feedRate || 1500) / 60);
+        times[i] = clock;
+      }
+
+      supports = supports.filter(s => s.z >= z - height - OUTCOME_SUPPORT_GAP_MM - 1e-6);
+      const isHeld = this._heldBy(supports);
+      if (below) yield* this._checkLayer(run, { layerNum, moves, times, below, z, height, isHeld, progress: li / layerNums.length, share: 1 / layerNums.length }, worst);
+      below = { index: buildSegmentIndex(moves, times, OUTCOME_CELL_MM), z };
+      const holding = moves.filter(m => m.extrude && /SUPPORT/i.test(m.type || ''));
+      if (holding.length) supports.push({ z, moves: holding });
+      pending += moves.length;
+      if (pending >= OUTCOME_MOVES_PER_YIELD) {
+        pending = 0;
+        yield (li + 1) / layerNums.length;
+      }
+    }
+
+    this._checkLifting(run, layerMoves, layerNums[0], z, zByNumber.get(layerNums[0]) || OUTCOME_DEFAULT_HEIGHT, worst);
+    this._publish(worst);
+    this._summarise(run);
+  }
+
+  _prepare(profile) {
+    const material = getMaterialProfile(profile.material?.type || 'PLA', profile.material || {});
+    const printProfile = profile._printProfile || emptyProfile();
+    const { values, sources } = resolveInputs(material, printProfile);
+    return {
+      profile, material, inputs: values, sources,
+      events: scanConditions(profile._parsedLines || []),
+      calibration: calibrate(values, printProfile.measured || [], material.meltTemp),
+      missing: new Set(),
+    };
+  }
+
+  // Temperatures, fan and line width in effect for one move, noting what had to be assumed.
+  _conditions(run, move) {
+    const c = conditionsAt(run.events, move.lineIndex);
+    const { material, inputs } = run;
+    if (c.nozzle === null) run.missing.add('nozzle temperature');
+    if (c.bed === null) run.missing.add('bed temperature');
+    const bedRange = material.bedTempRange || [60, 60];
+    const chamberType = run.profile.environment?.chamberType;
+    return {
+      fan: c.fan,
+      nozzle: c.nozzle ?? material.meltTemp,
+      bed: c.bed ?? (bedRange[0] + bedRange[1]) / 2,
+      airTemp: inputs.chamberTemp ?? c.chamber ?? OUTCOME_CHAMBER_AIR[chamberType] ?? inputs.roomTemp,
+      width: run.profile._strandStateAt?.(move.lineIndex)?.width || OUTCOME_DEFAULT_WIDTH,
+    };
+  }
+
+  // Whether a point rests on support printed just below, or null when there is none.
+  _heldBy(supports) {
+    if (supports.length === 0) return null;
+    const moves = supports.flatMap(s => s.moves);
+    const index = buildSegmentIndex(moves, new Uint8Array(moves.length));
+    return (x, y) => (nearestBelow(index, x, y)?.distance ?? Infinity) <= OUTCOME_SUPPORT_REACH_MM;
+  }
+
+  *_checkLayer(run, layer, worst) {
+    const { moves, below, height } = layer;
+    const first = this._conditions(run, moves.find(m => m.extrude));
+    const spans = bridgeSpans(moves, below.index, first.width, 0.5, layer.isHeld);
+    const bridged = new Uint8Array(moves.length);
+    this._checkBridges(run, layer, spans, bridged, worst);
+
+    const interfaceTemps = new Float32Array(moves.length);
+    let coldest = null, steepest = null;
+    for (let i = 0; i < moves.length; i++) {
+      if (i % OUTCOME_MOVES_PER_YIELD === OUTCOME_MOVES_PER_YIELD - 1) yield layer.progress + layer.share * i / moves.length;
+      const m = moves[i];
+      if (!m.extrude || OUTCOME_NOT_JUDGED.test(m.type || '')) continue;
+      const c = this._conditions(run, m);
+      const isWall = /WALL|OVERHANG/i.test(m.type || '');
+      let belowTime, offset = 0;
+      if (isWall && !bridged[i]) {
+        ({ offset, belowTime } = strandSupport(m, below.index, c.width));
+        if (offset > 0 && layer.isHeld?.((m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2)) offset = 0;
+      } else {
+        belowTime = nearestBelow(below.index, (m.x1 + m.x2) / 2, (m.y1 + m.y2) / 2)?.time ?? null;
+      }
+
+      if (belowTime !== null) {
+        const tau = timeConstant(run.inputs, { width: c.width, height, fan: c.fan, contact: true });
+        const substrate = temperatureAt(c.nozzle, ambientAt(below.z, c.airTemp, Math.max(c.bed, c.airTemp)), tau, Math.max(0, layer.times[i] - belowTime));
+        const bond = bondAt(run.inputs, { nozzle: c.nozzle, substrate });
+        interfaceTemps[i] = bond.interfaceTemp;
+        if (bond.verdict !== 'fine' && (!coldest || bond.interfaceTemp < coldest.interfaceTemp)) {
+          coldest = { ...bond, substrate, i, c };
+        }
+      }
+
+      if (offset > 0) {
+        const over = overhangOf(run.inputs, { offset, width: c.width, height, cleanAngle: run.calibration.overhang });
+        if (over.verdict !== 'fine' && (!steepest || over.unsupported > steepest.unsupported)) {
+          steepest = { ...over, i, c };
+        }
+      }
+    }
+    this._interface.set(layer.layerNum, interfaceTemps);
+
+    if (coldest) {
+      worst.push(this._entry('bonding', layer, coldest.i, coldest.verdict, -coldest.interfaceTemp,
+        'Weak layer bonding',
+        `Strands meet at ${coldest.interfaceTemp.toFixed(0)} °C (nozzle ${coldest.c.nozzle} °C, layer below ${coldest.substrate.toFixed(0)} °C); ${run.inputs.bondTemp} °C is wanted.`,
+        { interfaceTemp: coldest.interfaceTemp, substrateTemp: coldest.substrate, status: 'estimated' }));
+    }
+    if (steepest) {
+      const share = Math.round(steepest.unsupported * 100);
+      worst.push(this._entry('overhang', layer, steepest.i, steepest.verdict, steepest.unsupported,
+        'Overhang',
+        `${steepest.angleDeg.toFixed(0)}° from vertical, ${share}% of the line unsupported (${run.material.type}, fan ${Math.round(steepest.c.fan * 100)}%).`,
+        { angleDeg: steepest.angleDeg, unsupported: steepest.unsupported, status: run.calibration.calibrated.overhang ? 'calibrated' : 'estimated' }));
+    }
+  }
+
+  _checkBridges(run, layer, spans, bridged, worst) {
+    if (spans.length === 0) return;
+    const sag = new Float32Array(layer.moves.length);
+    let longest = null;
+    for (const span of spans) {
+      if (OUTCOME_NOT_JUDGED.test(layer.moves[span.start].type || '')) continue;
+      const c = this._conditions(run, layer.moves[span.start]);
+      const result = bridgeSag(run.inputs, { ...c, spanMm: span.spanMm, height: layer.height, factor: run.calibration.bridge });
+      for (let i = span.start; i <= span.end; i++) {
+        bridged[i] = 1;
+        sag[i] = Math.max(sag[i], result.sagMm);
+      }
+      if (result.verdict !== 'fine' && (!longest || result.sagMm > longest.sagMm)) longest = { ...result, ...span, c };
+    }
+    this._sag.set(layer.layerNum, sag);
+    if (!longest) return;
+    const status = run.calibration.calibrated.bridge ? 'calibrated' : 'estimated';
+    worst.push(this._entry('bridge', layer, longest.start, longest.verdict, longest.sagMm,
+      `Bridge, ${longest.spanMm.toFixed(0)} mm span`,
+      `${longest.spanMm.toFixed(0)} mm span, sag ${longest.sagMm.toFixed(1)} mm (${status}). ${run.material.type}, fan ${Math.round(longest.c.fan * 100)}%, soft for ${longest.softSeconds.toFixed(0)} s.`,
+      { spanMm: longest.spanMm, sagMm: longest.sagMm, status }));
+  }
+
+  // Each separate footprint on the bed is judged on its own size.
+  _checkLifting(run, layerMoves, firstNum, topZ, firstZ, worst) {
+    const moves = layerMoves[firstNum];
+    const hasBrim = moves.some(m => m.extrude && m.type === 'BRIM');
+    const cells = new Map();
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (!m.extrude || m.type === 'BRIM' || m.type === 'SKIRT') continue;
+      const steps = Math.max(1, Math.ceil(Math.hypot(m.x2 - m.x1, m.y2 - m.y1) / (OUTCOME_ISLAND_MM / 2)));
+      for (let s = 0; s <= steps; s++) {
+        const gx = Math.floor((m.x1 + (m.x2 - m.x1) * s / steps) / OUTCOME_ISLAND_MM);
+        const gy = Math.floor((m.y1 + (m.y2 - m.y1) * s / steps) / OUTCOME_ISLAND_MM);
+        cells.set(gx + ',' + gy, { gx, gy, i });
+      }
+    }
+
+    const seen = new Set();
+    let largest = null;
+    for (const [key, cell] of cells) {
+      if (seen.has(key)) continue;
+      seen.add(key);
+      const stack = [cell];
+      let minX = cell.gx, maxX = cell.gx, minY = cell.gy, maxY = cell.gy;
+      while (stack.length) {
+        const { gx, gy } = stack.pop();
+        minX = Math.min(minX, gx); maxX = Math.max(maxX, gx);
+        minY = Math.min(minY, gy); maxY = Math.max(maxY, gy);
+        for (let dx = -1; dx <= 1; dx++) {
+          for (let dy = -1; dy <= 1; dy++) {
+            const next = (gx + dx) + ',' + (gy + dy);
+            if (cells.has(next) && !seen.has(next)) { seen.add(next); stack.push(cells.get(next)); }
+          }
+        }
+      }
+      const halfLengthMm = Math.hypot(maxX - minX, maxY - minY) * OUTCOME_ISLAND_MM / 2;
+      if (!largest || halfLengthMm > largest.halfLengthMm) largest = { halfLengthMm, i: cell.i };
+    }
+    if (!largest) return;
+
+    const c = this._conditions(run, moves[largest.i]);
+    const lift = liftOn(run.inputs, { halfLengthMm: largest.halfLengthMm, heightMm: topZ, airTemp: c.airTemp, hasBrim, factor: run.calibration.lift });
+    if (lift.verdict === 'fine') return;
+    const status = run.calibration.calibrated.lift ? 'calibrated' : 'estimated';
+    worst.push(this._entry('lifting', { layerNum: firstNum, moves, z: firstZ }, largest.i, lift.verdict, lift.ratio,
+      'Corners may lift',
+      `Footprint about ${(largest.halfLengthMm * 2).toFixed(0)} mm across pulls ${lift.pullKpa.toFixed(0)} kPa against ${lift.gripKpa.toFixed(0)} kPa of bed grip (${status}). ${run.material.type}, air ${c.airTemp.toFixed(0)} °C.`,
+      { pullKpa: lift.pullKpa, gripKpa: lift.gripKpa, status }));
+  }
+
+  _entry(category, layer, moveIndex, verdict, score, title, description, metadata) {
+    const m = layer.moves[moveIndex];
+    return {
+      category, verdict, score, title, description, metadata,
+      first: layer.layerNum, last: layer.layerNum,
+      lineStart: m.lineIndex, lineEnd: m.lineIndex,
+      xyz: { x: (m.x1 + m.x2) / 2, y: (m.y1 + m.y2) / 2, z: layer.z },
+    };
+  }
+
+  // Consecutive layers with the same problem become one finding, described by the worst.
+  _publish(worst) {
+    const open = new Map();
+    const merged = [];
+    for (const entry of worst) {
+      const key = entry.category + entry.verdict;
+      const run = open.get(key);
+      if (run && entry.first === run.last + 1) {
+        run.last = entry.first;
+        run.lineEnd = entry.lineEnd;
+        if (entry.score > run.score) {
+          Object.assign(run, { score: entry.score, title: entry.title, description: entry.description, metadata: entry.metadata, xyz: entry.xyz });
+        }
+      } else {
+        const next = { ...entry };
+        open.set(key, next);
+        merged.push(next);
+      }
+    }
+    this._findings = merged.map((e, n) => ({
+      id: `outcome-${e.category}-${n}`,
+      engine: 'outcome',
+      severity: OUTCOME_SEVERITY[e.verdict],
+      category: e.category,
+      title: e.first === e.last ? e.title : `${e.title} (layers ${e.first}-${e.last})`,
+      description: e.description,
+      suggestion: OUTCOME_FIXES[e.category],
+      location: { layer: e.first, lineStart: e.lineStart, lineEnd: e.lineEnd, xyz: e.xyz },
+      metadata: e.metadata,
+    }));
+  }
+
+  _summarise(run) {
+    const counts = {
+      change: this._findings.filter(f => f.severity === 'critical').length,
+      watch: this._findings.filter(f => f.severity === 'warning').length,
+    };
+    this._summary = {
+      analyzed: true,
+      verdict: counts.change ? 'change' : counts.watch ? 'watch' : 'fine',
+      counts,
+      calibrated: run.calibration.calibrated,
+      assumed: [...run.missing, ...PROFILE_FIELDS.filter(f => run.sources[f.key] === 'assumed').map(f => f.label)],
+      material: run.material.type,
+    };
+  }
+}
+
+// "Will It Print" summary and the Advanced menu for the printer profile.
+
+
+
+const OUTCOME_VERDICTS = {
+  fine: 'Will print as sliced',
+  watch: 'Will print, but watch these spots',
+  change: 'Change needed before printing',
+};
+const MEASURED_FORMS = [
+  { kind: 'bridge', title: 'Longest clean bridge', fields: [['spanMm', 'Span mm'], ['sagMm', 'Sag mm']] },
+  { kind: 'overhang', title: 'Steepest clean overhang', fields: [['angleDeg', 'Degrees from vertical']] },
+  { kind: 'lift', title: 'A part that lifted or held', fields: [['acrossMm', 'Width across mm'], ['heightMm', 'Height mm']] },
+];
+
+const escapeOutcome = text => String(text).replace(/[&<>"']/g, c =>
+  ({ '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;', "'": '&#39;' }[c]));
+
+function summaryHtml(summary) {
+  if (!summary?.analyzed) {
+    return '<div class="outcome-summary">Not analyzed. Run analysis on a file with layers to check it.</div>';
+  }
+  const { verdict, counts, calibrated, assumed, material } = summary;
+  const done = Object.keys(calibrated).filter(k => calibrated[k]);
+  return `<div class="outcome-summary outcome-${escapeOutcome(verdict)}">` +
+    `<strong>${OUTCOME_VERDICTS[verdict]}</strong>` +
+    `<div>${counts.change} to change, ${counts.watch} to watch. Material: ${escapeOutcome(material)}.</div>` +
+    `<div>${done.length ? 'Calibrated: ' + escapeOutcome(done.join(', ')) + '. Other results are estimates.' : 'All results are estimates, not yet calibrated to your printer.'}</div>` +
+    (assumed.length ? `<details><summary>${assumed.length} values assumed</summary>${escapeOutcome(assumed.join(', '))}</details>` : '') +
+    '</div>';
+}
+
+function fieldRow(spec, inputs) {
+  const value = inputs.values[spec.key] ?? '';
+  const control = spec.options
+    ? `<select data-key="${spec.key}">${spec.options.map(o => `<option${o === value ? ' selected' : ''}>${o}</option>`).join('')}</select>`
+    : `<input type="number" step="any" data-key="${spec.key}" value="${escapeOutcome(value)}" placeholder="from file">`;
+  return `<div class="outcome-field"><label>${spec.label}${spec.unit ? ' (' + spec.unit + ')' : ''}</label>${control}` +
+    `<span class="outcome-source">${escapeOutcome(inputs.sources[spec.key])}</span>` +
+    `<button class="btn-sm" data-reset="${spec.key}" title="Back to the default">Reset</button></div>`;
+}
+
+function measuredRow(entry, i) {
+  const details = Object.entries(entry).filter(([k]) => k !== 'kind').map(([k, v]) => `${k} ${v}`).join(', ');
+  return `<div class="outcome-measured"><span>${escapeOutcome(entry.kind)}: ${escapeOutcome(details)}</span>` +
+    `<button class="btn-sm" data-remove="${i}">Remove</button></div>`;
+}
+
+function measuredForm({ kind, title, fields }) {
+  return `<div class="outcome-add" data-form="${kind}"><label>${title}</label>` +
+    fields.map(([name, hint]) => `<input type="number" step="any" data-m="${name}" placeholder="${hint}">`).join('') +
+    (kind === 'lift' ? '<select data-m="lifted"><option value="yes">lifted</option><option value="no">held</option></select>' : '') +
+    `<button class="btn-sm" data-add="${kind}">Add</button></div>`;
+}
+
+function advancedHtml(inputs, profile) {
+  const groups = [...new Set(PROFILE_FIELDS.map(f => f.group))];
+  return '<details class="outcome-advanced"><summary>Advanced</summary>' +
+    groups.map(g => `<h4>${g}</h4>` + PROFILE_FIELDS.filter(f => f.group === g).map(f => fieldRow(f, inputs)).join('')).join('') +
+    '<h4>Measured results</h4>' + profile.measured.map(measuredRow).join('') + MEASURED_FORMS.map(measuredForm).join('') +
+    '<div class="outcome-actions"><button class="btn-sm" data-action="export">Export profile</button>' +
+    '<label class="btn-sm">Import profile<input type="file" accept=".json" data-action="import" hidden></label>' +
+    '<button class="btn-sm" data-action="clear">Reset everything</button></div></details>';
+}
+
+// Returns the new profile, or null when the entry is incomplete or not positive.
+function addMeasured(profile, kind, raw) {
+  const number = (key, allowZero = false) => {
+    const n = String(raw[key] ?? '').trim() === '' ? NaN : Number(raw[key]);
+    return Number.isFinite(n) && (n > 0 || (allowZero && n === 0)) ? n : NaN;
+  };
+  let entry;
+  if (kind === 'bridge') entry = { kind, spanMm: number('spanMm'), sagMm: number('sagMm', true) };
+  else if (kind === 'overhang') entry = { kind, angleDeg: number('angleDeg') };
+  else if (kind === 'lift') entry = { kind, halfLengthMm: number('acrossMm') / 2, heightMm: number('heightMm'), lifted: raw.lifted === 'yes' };
+  else return null;
+  if (Object.values(entry).some(v => Number.isNaN(v))) return null;
+  return { ...profile, measured: [...profile.measured, entry] };
+}
+
+function removeMeasured(profile, index) {
+  return { ...profile, measured: profile.measured.filter((_, i) => i !== index) };
+}
+
+function downloadProfile(profile) {
+  const link = document.createElement('a');
+  link.href = URL.createObjectURL(new Blob([JSON.stringify(profile, null, 2)], { type: 'application/json' }));
+  link.download = 'printer-profile.json';
+  link.click();
+  URL.revokeObjectURL(link.href);
+}
+
+function bindAdvanced(root, getProfile, onChange, onError) {
+  root.addEventListener('change', async e => {
+    const { key, action } = e.target.dataset;
+    if (key) onChange(setValue(getProfile(), key, e.target.value));
+    else if (action === 'import' && e.target.files[0]) {
+      try {
+        onChange(parseProfile(await e.target.files[0].text()));
+      } catch (err) {
+        onError(err.message);
+      }
+    }
+  });
+  root.addEventListener('click', e => {
+    const { reset, remove, add, action } = e.target.dataset;
+    if (reset) onChange(setValue(getProfile(), reset, ''));
+    else if (remove !== undefined) onChange(removeMeasured(getProfile(), Number(remove)));
+    else if (add) {
+      const form = e.target.closest('[data-form]');
+      const raw = Object.fromEntries([...form.querySelectorAll('[data-m]')].map(el => [el.dataset.m, el.value]));
+      const next = addMeasured(getProfile(), add, raw);
+      if (next) onChange(next); else onError('Fill in every number with a positive value.');
+    } else if (action === 'export') downloadProfile(getProfile());
+    else if (action === 'clear') onChange(emptyProfile());
+  });
+}
+
 let _fanProfileNextId = 1;
 
 class FanProfileEngine {
@@ -10888,8 +11224,8 @@ const Diagnostics = {
   },
 
   _checkOverhangs() {
-    if (typeof structuralAnalyzer === 'undefined' || !structuralAnalyzer._findings) return;
-    const findings = structuralAnalyzer._findings;
+    if (typeof outcomeEngine === 'undefined' || !outcomeEngine._findings) return;
+    const findings = outcomeEngine._findings;
     if (!findings || findings.length === 0) return;
 
     // Only report warning/critical overhang findings — info-level ones are minor
@@ -10907,7 +11243,7 @@ const Diagnostics = {
         hasCritical ? 'critical' : 'warning',
         `${overhangFindings.length} overhang/bridge issues detected across ${layers.length} layers`,
         layers.slice(0, 10),
-        { type: 'navigate', label: 'Show overhang overlay', fn: () => { selectLayer(layers[0]); setColorMode('overhang-severity'); } }
+        { type: 'navigate', label: 'Show bridge sag', fn: () => { selectLayer(layers[0]); setColorMode('sag'); } }
       );
     }
   },
@@ -10932,11 +11268,11 @@ const Diagnostics = {
   },
 
   _checkWarpRisk() {
-    if (typeof thermalAnalyzer === 'undefined' || !thermalAnalyzer._findings) return;
-    const findings = thermalAnalyzer._findings;
+    if (typeof outcomeEngine === 'undefined' || !outcomeEngine._findings) return;
+    const findings = outcomeEngine._findings;
 
-    // Check for warp-failure findings from the thermal analyzer
-    const warpFindings = findings.filter(f => f.category === 'warp-failure' && f.severity !== 'info');
+    // Lifting comes from the print simulation
+    const warpFindings = findings.filter(f => f.category === 'lifting' && f.severity !== 'info');
     if (warpFindings.length > 0) {
       const worstSeverity = warpFindings.some(f => f.severity === 'critical') ? 'critical' : 'warning';
       const descriptions = warpFindings.map(f => f.title).join('; ');
@@ -17618,7 +17954,48 @@ function updateDiagnosticBadge() {
   }
 }
 
+function renderOutcomeSummary() {
+  const el = document.getElementById('outcomeSummary');
+  if (!el) return;
+  const loaded = parser.layers && parser.layers.length > 0;
+  el.innerHTML = analysisManager.isAnalyzed('outcome') ? summaryHtml(outcomeEngine.getSummary())
+    : loaded ? summaryHtml(null) : '';
+}
+
+function renderOutcomeAdvanced() {
+  const root = document.getElementById('outcomeAdvanced');
+  if (!root) return;
+  const open = root.querySelector('details.outcome-advanced')?.open;
+  const profile = loadProfile(localStorage);
+  const material = analysisProfile.material || getMaterialProfile('PLA');
+  const focused = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  root.innerHTML = advancedHtml(resolveInputs(material, profile), profile);
+  if (open) root.querySelector('details.outcome-advanced').open = true;
+  if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+async function onPrintProfileChange(profile) {
+  try {
+    saveProfile(localStorage, profile);
+  } catch (err) {
+    showToast('The profile could not be saved in this browser.', 'error');
+  }
+  analysisProfile._printProfile = profile;
+  renderOutcomeAdvanced();
+  if (!analysisManager.isAnalyzed('outcome')) return;
+  analysisManager.invalidate('outcome');
+  await analysisManager.ensureEngineAsync('outcome');
+  heatmapLayerStats = {};
+  Diagnostics.scan(parser);
+  Diagnostics.scanDeep();
+  updateDiagnosticBadge();
+  renderAnalysisPanel();
+  viewer.clearBuffers();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function renderAnalysisPanel() {
+  renderOutcomeSummary();
   const container = document.getElementById('analysisResults');
   if (!container) return;
 
@@ -17640,7 +18017,7 @@ function renderAnalysisPanel() {
     grouped[f.engine].push(f);
   }
 
-  const ENGINE_LABELS = { motion: 'Motion Reality', structural: 'Structural Integrity', thermal: 'Thermal Dynamics', retraction: 'Retraction Quality', flow: 'Flow Rate' };
+  const ENGINE_LABELS = { outcome: 'Will It Print', motion: 'Motion Reality', structural: 'Structural Integrity', thermal: 'Thermal Dynamics', retraction: 'Retraction Quality', flow: 'Flow Rate' };
   const SEVERITY_ICON = { critical: '\u2B24', warning: '\u26A0', info: '\u2139' };
   const SEVERITY_CLASS = { critical: 'severity-critical', warning: 'severity-warning', info: 'severity-info' };
 
@@ -17666,7 +18043,8 @@ function renderAnalysisPanel() {
     }
   }
 
-  for (const [engineName, engineFindings] of Object.entries(grouped)) {
+  const ordered = Object.entries(grouped).sort(([a], [b]) => (b === 'outcome') - (a === 'outcome'));
+  for (const [engineName, engineFindings] of ordered) {
     const label = ENGINE_LABELS[engineName] || engineName;
     html += '<div class="analysis-engine">' +
       '<div class="analysis-engine-header" onclick="toggleAnalysisEngine(\'' + engineName + '\')">' +
@@ -17789,6 +18167,7 @@ function onMaterialChange(type) {
     analysisProfile.material = getMaterialProfile(type);
   }
   analysisProfile._manualMaterial = true;
+  renderOutcomeAdvanced();
   const inferred = document.getElementById('analysisMaterialInferred');
   if (inferred) inferred.textContent = '(manual)';
 }
@@ -17828,6 +18207,7 @@ function loadMaterialProfileFile(input) {
 
       analysisProfile.material = merged;
       analysisProfile._manualMaterial = true;
+      renderOutcomeAdvanced();
       showToast('Material profile "' + custom.name + '" loaded');
       renderCustomMaterials();
     } catch (err) {
@@ -19904,6 +20284,8 @@ const thermalAnalyzer = new ThermalAnalyzer();
 const retractionAnalyzer = new RetractionAnalyzer();
 const flowAnalyzer = new FlowAnalyzer();
 const analysisManager = new AnalysisManager();
+const outcomeEngine = new OutcomeEngine();
+analysisManager.register(outcomeEngine);
 analysisManager.register(motionAnalyzer);
 analysisManager.register(structuralAnalyzer);
 analysisManager.register(thermalAnalyzer);
@@ -20100,7 +20482,7 @@ async function setColorMode(mode) {
   // Ensure the engine for this overlay has been analyzed (async to avoid freeze)
   const engine = analysisManager._overlayMap.get(mode);
   if (engine && !analysisManager.isAnalyzed(engine.name)) {
-    const ENGINE_LABELS = { structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
+    const ENGINE_LABELS = { outcome: 'Will It Print', structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
     const label = ENGINE_LABELS[engine.name] || engine.name;
     // Show loading overlay on the 3D canvas area (visible on Visual tab)
     const canvasArea = document.querySelector('.viewer-canvas-area');
@@ -20193,14 +20575,25 @@ function getHeatmapLayerStats(layerNum) {
   return stats;
 }
 
+// What the print simulation needs beyond the parsed moves
+function setSimulationSources() {
+  analysisProfile._parsedLines = parser.lines;
+  analysisProfile._layers = parser.layers;
+  analysisProfile._strandStateAt = i => parser.strandStateAt(i);
+  analysisProfile._printProfile = loadProfile(localStorage);
+}
+
 function runEagerAnalysis() {
   const inferredMaterial = inferMaterial(parser.lines);
   if (!analysisProfile._manualMaterial) {
     analysisProfile.material = getMaterialProfile(inferredMaterial);
   }
   analysisProfile.printer = { ...motionAnalyzer.profile };
-  analysisProfile._parsedLines = parser.lines;
+  setSimulationSources();
   analysisManager.analyzeEager(parser.layerMoves, analysisProfile);
+  outcomeEngine.clear();
+  renderOutcomeSummary();
+  renderOutcomeAdvanced();
   heatmapLayerStats = {};
   if (typeof Diagnostics !== 'undefined') {
     Diagnostics.scan(parser);
@@ -20218,13 +20611,13 @@ async function runAnalysis() {
     analysisProfile.material = getMaterialProfile(inferredMaterial);
   }
   analysisProfile.printer = { ...motionAnalyzer.profile };
-  analysisProfile._parsedLines = parser.lines;
+  setSimulationSources();
 
   const container = document.getElementById('analysisResults');
   if (container) {
     container.innerHTML = '<div class="analysis-progress"><div class="bar-label" id="analysisLabel">Analyzing...</div><div class="bar-wrap"><div class="bar-fill" id="analysisBar" style="width:0%"></div></div></div>';
   }
-  const ENGINE_LABELS = { structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
+  const ENGINE_LABELS = { outcome: 'Will It Print', structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
   await analysisManager.analyzeAllAsync(parser.layerMoves, analysisProfile, (info) => {
     const label = document.getElementById('analysisLabel');
     const bar = document.getElementById('analysisBar');
@@ -20470,6 +20863,9 @@ window.addEventListener('keydown', e => {
 
 applyTheme(getPreferredTheme());
 initWarpControls();
+
+renderOutcomeAdvanced();
+bindAdvanced(document.getElementById('outcomeAdvanced'), () => loadProfile(localStorage), onPrintProfileChange, message => showToast(message, 'error'));
 
 </script>
 </body>
