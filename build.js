@@ -19,6 +19,7 @@ const FILES = [
   'gcode-dictionary.js',
   'material-profiles.js',      // NEW - no deps
   'print-conditions.js',
+  'print-profile.js',
   'motion-analyzer.js',
   'analysis-manager.js',        // NEW - no deps
   'structural-analyzer.js',     // NEW - depends on material-profiles
