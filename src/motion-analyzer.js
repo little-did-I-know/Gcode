@@ -87,12 +87,12 @@ export class MotionAnalyzer {
    * @param {number} distance - Segment length in mm
    * @param {number} entryVelocity - Starting velocity in mm/s
    * @param {number} requestedVelocity - Target velocity in mm/s
+   * @param {number} [accel] - Acceleration for this segment in mm/s² (defaults to the profile's)
    * @returns {number} Maximum achievable velocity in mm/s
    */
-  calcMaxVelocity(distance, entryVelocity, requestedVelocity) {
+  calcMaxVelocity(distance, entryVelocity, requestedVelocity, accel = this.profile.acceleration) {
     if (distance <= 0) return entryVelocity;
 
-    const accel = this.profile.acceleration;
     // v² = v₀² + 2ad
     const maxFromAccel = Math.sqrt(entryVelocity * entryVelocity + 2 * accel * distance);
 
@@ -106,9 +106,10 @@ export class MotionAnalyzer {
    * @param {Object} move1 - First move {x1, y1, x2, y2}
    * @param {Object} move2 - Second move {x1, y1, x2, y2}
    * @param {number} requestedVelocity - Current velocity in mm/s
+   * @param {number} [accel] - Acceleration of the move being entered, in mm/s² (defaults to the profile's)
    * @returns {number} Maximum junction velocity in mm/s
    */
-  calcJunctionVelocity(move1, move2, requestedVelocity) {
+  calcJunctionVelocity(move1, move2, requestedVelocity, accel = this.profile.acceleration) {
     const dx1 = move1.x2 - move1.x1;
     const dy1 = move1.y2 - move1.y1;
     const dx2 = move2.x2 - move2.x1;
@@ -134,7 +135,7 @@ export class MotionAnalyzer {
       const sinHalf = Math.sin(halfAngle);
       if (sinHalf > 0.999) return 0;
       const jv = Math.sqrt(
-        this.profile.junctionDeviation * this.profile.acceleration * sinHalf / (1 - sinHalf)
+        this.profile.junctionDeviation * accel * sinHalf / (1 - sinHalf)
       );
       return Math.min(jv, requestedVelocity);
     } else {
@@ -160,11 +161,16 @@ export class MotionAnalyzer {
       const dy = move.y2 - move.y1;
       const distance = Math.hypot(dx, dy);
       const requestedSpeed = (move.feedRate || 1500) / 60;
+      // Per-move acceleration as tracked by the parser from M204 history; falls
+      // back to the inferred/default profile value (print vs. travel) when a
+      // file never set it for this move's kind.
+      const accel = move.accel || (move.extrude ? this.profile.acceleration : this.profile.travelAccel);
 
       results.push({
         move,
         distance,
         requestedSpeed,
+        accel,
         maxPeakSpeed: requestedSpeed,
         entrySpeed: 0,
         exitSpeed: 0,
@@ -177,7 +183,8 @@ export class MotionAnalyzer {
 
     // Calculate junction velocities
     for (let i = 0; i < results.length - 1; i++) {
-      const jv = this.calcJunctionVelocity(moves[i], moves[i + 1], results[i].requestedSpeed);
+      // Junction velocity limits how fast move i+1 can be entered, so it uses that move's accel.
+      const jv = this.calcJunctionVelocity(moves[i], moves[i + 1], results[i].requestedSpeed, results[i + 1].accel);
       results[i].maxExitSpeed = jv;
       results[i + 1].maxEntrySpeed = jv;
     }
@@ -188,7 +195,7 @@ export class MotionAnalyzer {
     for (let i = results.length - 1; i >= 0; i--) {
       const r = results[i];
       const nextExitSpeed = r.maxExitSpeed ?? 0;
-      const maxEntryFromDecel = Math.sqrt(nextExitSpeed * nextExitSpeed + 2 * this.profile.acceleration * r.distance);
+      const maxEntryFromDecel = Math.sqrt(nextExitSpeed * nextExitSpeed + 2 * r.accel * r.distance);
 
       if (r.maxEntrySpeed !== undefined) {
         r.entrySpeed = Math.min(r.maxEntrySpeed, maxEntryFromDecel, r.requestedSpeed);
@@ -207,14 +214,14 @@ export class MotionAnalyzer {
       const r = results[i];
       r.entrySpeed = Math.min(currentSpeed, r.entrySpeed, r.maxEntrySpeed ?? Infinity);
 
-      const peakFromEntry = this.calcMaxVelocity(r.distance / 2, r.entrySpeed, r.requestedSpeed);
+      const peakFromEntry = this.calcMaxVelocity(r.distance / 2, r.entrySpeed, r.requestedSpeed, r.accel);
       const targetExit = r.exitSpeed || r.maxExitSpeed || 0;
-      const peakFromExit = this.calcMaxVelocity(r.distance / 2, targetExit, r.requestedSpeed);
+      const peakFromExit = this.calcMaxVelocity(r.distance / 2, targetExit, r.requestedSpeed, r.accel);
 
       r.actualPeakSpeed = Math.min(peakFromEntry, peakFromExit, r.requestedSpeed);
 
       r.exitSpeed = Math.min(
-        Math.sqrt(Math.max(0, r.actualPeakSpeed * r.actualPeakSpeed - 2 * this.profile.acceleration * (r.distance / 2))),
+        Math.sqrt(Math.max(0, r.actualPeakSpeed * r.actualPeakSpeed - 2 * r.accel * (r.distance / 2))),
         r.maxExitSpeed ?? r.requestedSpeed
       );
       if (isNaN(r.exitSpeed) || r.exitSpeed < 0) r.exitSpeed = 0;
@@ -227,7 +234,7 @@ export class MotionAnalyzer {
   }
 
   _calcPhasesTimes(r) {
-    const a = this.profile.acceleration;
+    const a = r.accel;
     const d = r.distance;
     const v0 = r.entrySpeed;
     const v1 = r.actualPeakSpeed;
