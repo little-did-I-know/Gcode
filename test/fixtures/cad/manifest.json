@@ -1,0 +1,343 @@
+{
+  "units": "mm",
+  "cadquery_version": "2.7.0",
+  "fixture_count": 16,
+  "fixtures": [
+    {
+      "file": "models/01_baseline_cube.step",
+      "purpose": "Baseline, layer navigation, pause, custom command, recovery, no-op export",
+      "expected_bbox_mm": [
+        20,
+        20,
+        10
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 4000,
+      "measured_bbox_mm": [
+        20.0,
+        20.0,
+        10.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 4000.0,
+      "z_min_mm": 0.0,
+      "sha256": "943a1fd4efa32780c1870e8d03067b8d9fe955287298bef5ac8dd511d022e3f9",
+      "valid": true
+    },
+    {
+      "file": "models/02_step_tower.step",
+      "purpose": "Pause placement, Z-offset ranges, recovery and layer transitions",
+      "expected_bbox_mm": [
+        28,
+        24,
+        16
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 6000,
+      "measured_bbox_mm": [
+        28.0,
+        24.0,
+        16.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 6000.0,
+      "z_min_mm": 0.0,
+      "sha256": "4e1a822fe7adb77b542ebea44da1fc78e9469760afa0f697e45055a35a5931c5",
+      "valid": true
+    },
+    {
+      "file": "models/03_arc_annulus.step",
+      "purpose": "Arc fitting, G2/G3, circular hole detection, rendering",
+      "expected_bbox_mm": [
+        30,
+        30,
+        8
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 4423.362456,
+      "measured_bbox_mm": [
+        30.0,
+        30.0,
+        8.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 4423.362456,
+      "z_min_mm": 0.0,
+      "sha256": "33707c517760cdc60939c2943cc988018ee23b7a6888bbccc5c3f9f7b945268f",
+      "valid": true
+    },
+    {
+      "file": "models/04_through_holes.step",
+      "purpose": "Hole detector threshold, multiple diameters, persistence across layers",
+      "expected_bbox_mm": [
+        58,
+        24,
+        10
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 12019.336445,
+      "measured_bbox_mm": [
+        58.0,
+        24.0,
+        10.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 12019.336445,
+      "z_min_mm": 0.0,
+      "sha256": "982d291d110b56611fff76162789fcfbe5f4ff1bf5bba8e6739c33d170b34027",
+      "valid": true
+    },
+    {
+      "file": "models/05_blind_and_capped_holes.step",
+      "purpose": "Insert pause depth, hole birth/death, false positives in infill",
+      "expected_bbox_mm": [
+        52,
+        24,
+        12
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 13621.973566,
+      "measured_bbox_mm": [
+        52.0,
+        24.0,
+        12.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 13621.973566,
+      "z_min_mm": 0.0,
+      "sha256": "e4256645db236c0dd7bd5b0c4259ef414a82003da73be4edb63a8766c09d1d24",
+      "valid": true
+    },
+    {
+      "file": "models/06_variable_thin_walls.step",
+      "purpose": "Variable line widths, thin-wall handling, flow and strand rendering",
+      "expected_bbox_mm": [
+        36,
+        26,
+        10
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 2258.4,
+      "measured_bbox_mm": [
+        36.0,
+        26.0,
+        10.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 2258.4,
+      "z_min_mm": 0.0,
+      "sha256": "afa1806073862f738e19c27791806e46020834fb4b65ef68bba85a348b9b4060",
+      "valid": true
+    },
+    {
+      "file": "models/07_retraction_islands.step",
+      "purpose": "Travel, retraction, Z-hop, stringing analysis, multiple objects",
+      "expected_bbox_mm": [
+        48,
+        26,
+        18
+      ],
+      "expected_solid_count": 3,
+      "expected_volume_mm3": 1526.81403,
+      "measured_bbox_mm": [
+        48.0,
+        26.0,
+        18.0
+      ],
+      "measured_solid_count": 3,
+      "measured_volume_mm3": 1526.81403,
+      "z_min_mm": 0.0,
+      "sha256": "5fb6891b24357ce8ee9f63c5cecc0a3c3d323cb5d015cb41b039d56b643c19d6",
+      "valid": true
+    },
+    {
+      "file": "models/08_bridge_spans.step",
+      "purpose": "Bridge classification, cooling, span and sag analysis",
+      "expected_bbox_mm": [
+        32,
+        32,
+        9
+      ],
+      "expected_solid_count": 3,
+      "expected_volume_mm3": 2496,
+      "measured_bbox_mm": [
+        32.0,
+        32.0,
+        9.0
+      ],
+      "measured_solid_count": 3,
+      "measured_volume_mm3": 2496.0,
+      "z_min_mm": 0.0,
+      "sha256": "792c4284e7f8242236012e448c9a47ba6dbd162ca8666969c0ee525dcafb6e68",
+      "valid": true
+    },
+    {
+      "file": "models/09_overhang_angles.step",
+      "purpose": "Overhang severity and support analysis; angles measured from vertical",
+      "expected_bbox_mm": [
+        28.78461,
+        32,
+        12
+      ],
+      "expected_solid_count": 3,
+      "expected_volume_mm3": 4210.21502,
+      "measured_bbox_mm": [
+        28.78461,
+        32.0,
+        12.0
+      ],
+      "measured_solid_count": 3,
+      "measured_volume_mm3": 4210.21502,
+      "z_min_mm": 0.0,
+      "sha256": "c2e96cb292ef189c781475bca6479dd384f246a51e6518fba90fd978fb2f6ed1",
+      "valid": true
+    },
+    {
+      "file": "models/10_sloped_roof.step",
+      "purpose": "Adaptive layer height, variable contour widths, layer-height inference",
+      "expected_bbox_mm": [
+        40,
+        20,
+        16
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 8000.0,
+      "measured_bbox_mm": [
+        40.0,
+        20.0,
+        16.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 8000.0,
+      "z_min_mm": 0.0,
+      "sha256": "19a26afb3382de0d5628b2a5c7df5b773a5ba647821deec2a9a944ce44282569",
+      "valid": true
+    },
+    {
+      "file": "models/11_asymmetric_edit_key.step",
+      "purpose": "XY translation, pivot/rotation, scaling, mirror, edit undo and comparison",
+      "expected_bbox_mm": [
+        36,
+        28,
+        8
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 4661.805329,
+      "measured_bbox_mm": [
+        36.0,
+        28.0,
+        8.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 4661.805329,
+      "z_min_mm": 0.0,
+      "sha256": "22791fcef1829be99e308bc95982df7e616e57c0845a21daf2f6f1ba864fd267",
+      "valid": true
+    },
+    {
+      "file": "models/12_multifilament_parts.step",
+      "purpose": "Filament-specific colors and tool/nozzle changes; assign three bodies manually",
+      "expected_bbox_mm": [
+        48,
+        14,
+        16
+      ],
+      "expected_solid_count": 3,
+      "expected_volume_mm3": 5207.25648,
+      "measured_bbox_mm": [
+        48.0,
+        14.0,
+        16.0
+      ],
+      "measured_solid_count": 3,
+      "measured_volume_mm3": 5207.25648,
+      "z_min_mm": 0.0,
+      "sha256": "c2a5325b46ce9e44e8b1b4198da76f3da1de0d8081ad1c2edf7c8a9a321c137d",
+      "valid": true
+    },
+    {
+      "file": "models/13_warp_plate.step",
+      "purpose": "Long extrusion, flow, first-layer coverage, thermal and warp prediction",
+      "expected_bbox_mm": [
+        85,
+        45,
+        2.4
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 9044.283197,
+      "measured_bbox_mm": [
+        85.0,
+        45.0,
+        2.4
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 9044.283197,
+      "z_min_mm": 0.0,
+      "sha256": "8f4c38eb26b39361e172e908a4d0d2417c835e19be7d319d81ce8897c2f60051",
+      "valid": true
+    },
+    {
+      "file": "models/14_vase_frustum.step",
+      "purpose": "Spiral-vase mode, continuous Z, layer-boundary edge cases",
+      "expected_bbox_mm": [
+        34,
+        34,
+        24
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 16009.556163,
+      "measured_bbox_mm": [
+        34.0,
+        34.0,
+        24.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 16009.556163,
+      "z_min_mm": 0.0,
+      "sha256": "a9cd39808745c02caa667f9e1fa97639c2eb03702b60feabaebf2a7aa6cf92fe",
+      "valid": true
+    },
+    {
+      "file": "models/15_many_objects.step",
+      "purpose": "High travel-to-extrusion ratio, parser/rendering load, repeated contours",
+      "expected_bbox_mm": [
+        49,
+        49,
+        4
+      ],
+      "expected_solid_count": 36,
+      "expected_volume_mm3": 2304,
+      "measured_bbox_mm": [
+        49.0,
+        49.0,
+        4.0
+      ],
+      "measured_solid_count": 36,
+      "measured_volume_mm3": 2304.0,
+      "z_min_mm": 0.0,
+      "sha256": "c0591d8f1080519a8bcf164774e5f8d343012bd53918d0a75bb9cda4fe12176e",
+      "valid": true
+    },
+    {
+      "file": "models/16_support_cantilever.step",
+      "purpose": "Support/interface layers, supported vs unsupported overhang analysis",
+      "expected_bbox_mm": [
+        30,
+        12,
+        17
+      ],
+      "expected_solid_count": 1,
+      "expected_volume_mm3": 2424,
+      "measured_bbox_mm": [
+        30.0,
+        12.0,
+        17.0
+      ],
+      "measured_solid_count": 1,
+      "measured_volume_mm3": 2424.0,
+      "z_min_mm": 0.0,
+      "sha256": "573e7ae21379027dbb8ed9b5160467b8a9aab5c9bead8c8c88884076a71b9cba",
+      "valid": true
+    }
+  ]
+}

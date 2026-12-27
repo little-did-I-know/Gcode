@@ -1,0 +1,39 @@
+{
+  "model_file": "models/08_bridge_spans.step",
+  "model_sha256": "792c4284e7f8242236012e448c9a47ba6dbd162ca8666969c0ee525dcafb6e68",
+  "variant": "baseline",
+  "slicer": {
+    "name": "Bambu Studio",
+    "version": "02.07.01.57",
+    "printer_preset": "Bambu Lab H2C 0.4 nozzle",
+    "firmware": "",
+    "nozzle_diameter_mm": 0.4,
+    "filament_presets": [
+      "Bambu PLA Basic @BBL H2C"
+    ],
+    "process_preset": "0.20mm Standard @BBL H2C",
+    "settings_overrides": {
+      "wall_loops": 2,
+      "top_shell_layers": 3,
+      "bottom_shell_layers": 3,
+      "sparse_infill_density": "15%",
+      "sparse_infill_pattern": "zig-zag",
+      "brim_type": "no_brim",
+      "enable_support": 0,
+      "curr_bed_type": "Textured PEI Plate"
+    }
+  },
+  "output": {
+    "gcode_file": "08_bridge_spans_baseline.gcode",
+    "sha256": "9c22796886d88954d886e618a69ce9b8fda374eac1369f972d4a207c5e79318f",
+    "project_file": "",
+    "observed_object_layer_count": 45,
+    "observed_tool_ids": [],
+    "notes": "Sliced from the command line via an STL export of the STEP (the CLI does not read STEP). Not printed."
+  },
+  "regression": {
+    "application_commit": "44663e3",
+    "checks": [],
+    "result": "not_run"
+  }
+}
