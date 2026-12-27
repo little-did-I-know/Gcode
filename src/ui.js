@@ -2698,7 +2698,9 @@ function updateFanSummary() {
   }
 
   const ranges = fanProfileEngine.partFanRanges(parser.layers.length);
-  el.textContent = ranges.length + ' part fan range' + (ranges.length !== 1 ? 's' : '') + ' will be applied';
+  el.textContent = ranges.length
+    ? ranges.length + ' part fan range' + (ranges.length !== 1 ? 's' : '') + ' will be applied. Other layers keep the file\'s speed'
+    : 'No part fan rules. The file\'s fan speeds are kept';
 }
 
 // ===== TWEAKS =====
@@ -2767,6 +2769,12 @@ function applyFanProfile() {
 
   const totalLayers = parser.layers.length;
   const ranges = fanProfileEngine.partFanRanges(totalLayers);
+
+  const hadChanges = modifier.modifications.some(m => m.source === 'fan-profile');
+  if (!fanProfileEngine._rules.length && !fanProfileEngine.getOverrides().size && !hadChanges) {
+    showToast('Add a fan rule first', 'warning');
+    return;
+  }
 
   // Part fan rules become tweaks, which the slicer's own commands cannot override
   modifier.modifications = modifier.modifications.filter(m => m.source !== 'fan-profile');

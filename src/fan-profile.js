@@ -8,10 +8,6 @@ export class FanProfileEngine {
     this._compiled = null;       // { layerNum: { 0: speed, 1: speed, 2: speed } }
     this._moveOverrides = null;  // "layerNum:moveIndex:channel" -> speed
     this._thermalData = null;    // Map layerNum -> heat (0-100)
-
-    // Default rules: layers 0-3 P0 0%, layers 4+ P0 100%
-    this.addRule({ type: 'layer-range', startLayer: 0, endLayer: 3, channel: 0, speed: 0 });
-    this.addRule({ type: 'layer-range', startLayer: 4, endLayer: Infinity, channel: 0, speed: 100 });
   }
 
   // ── Rules API ──────────────────────────────────────────────

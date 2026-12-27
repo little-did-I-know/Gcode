@@ -7,21 +7,10 @@ import { FanProfileEngine } from '../src/fan-profile.js';
 // ============================================================
 
 describe('FanProfileEngine - Defaults', () => {
-  it('has two default rules on construction', () => {
+  it('starts with no rules, so that Apply changes only what the user adds', () => {
     const fp = new FanProfileEngine();
-    const rules = fp.getRules();
-    assert.strictEqual(rules.length, 2);
-  });
-
-  it('default rules: layers 0-3 P0 0%, layers 4+ P0 100%', () => {
-    const fp = new FanProfileEngine();
-    const compiled = fp.compile(10);
-    for (let l = 0; l <= 3; l++) {
-      assert.strictEqual(compiled[l][0], 0, `layer ${l} should be 0%`);
-    }
-    for (let l = 4; l <= 9; l++) {
-      assert.strictEqual(compiled[l][0], 100, `layer ${l} should be 100%`);
-    }
+    assert.deepStrictEqual(fp.getRules(), []);
+    assert.deepStrictEqual(fp.partFanRanges(10), []);
   });
 });
 
