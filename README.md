@@ -4,7 +4,24 @@ A browser-based G-code editor and print analyzer for 3D printing. Inspect layers
 
 **[Try it live](https://little-did-i-know.github.io/Gcode/gcode-modifier.html)** — no download required.
 
-![G-Code Modifier 3D View](screenshots/03-visual-view.png)
+![A two-color cube in the realistic view](screenshots/29-realistic-hero.png)
+
+## Realistic View
+
+See the print as solid, lit strands in your filament colors before you print it, with a picker for Bambu filament colors (color data from [BambuStudio](https://github.com/bambulab/BambuStudio)).
+
+| | |
+|---|---|
+| ![Two-color cube](screenshots/30-part-two-color.png) Two-color cube | ![Threaded screw](screenshots/31-part-screw.png) Threaded screw |
+| ![MultiBoard plate](screenshots/32-part-multiboard.png) MultiBoard plate | ![Arch](screenshots/33-part-arch.png) Arch |
+
+It works in the light theme too:
+
+![The two-color cube in the light theme](screenshots/34-realistic-hero-light.png)
+
+| | | | |
+|---|---|---|---|
+| ![Two-color cube, light theme](screenshots/30-part-two-color-light.png) | ![Threaded screw, light theme](screenshots/31-part-screw-light.png) | ![MultiBoard plate, light theme](screenshots/32-part-multiboard-light.png) | ![Arch, light theme](screenshots/33-part-arch-light.png) |
 
 ## Features
 
@@ -17,8 +34,6 @@ A browser-based G-code editor and print analyzer for 3D printing. Inspect layers
 | ![Realistic View](screenshots/24-realistic.gif) **Realistic View** — The print drawn as solid, lit strands in your filament colors | ![Will It Print](screenshots/25-will-it-print.png) **Will It Print** — Bridges, overhangs, layer bonding and lifting, reported in real units |
 | ![Export Review](screenshots/26-export-review.png) **Export Review** — Compare before and after, line by line and in 3D, before saving | ![Vortek Toolhead](screenshots/27-vortek-hud.png) **Vortek Support** — Detects H2C toolhead changes and shows the active nozzle and filament |
 | ![Fan Control](screenshots/28-fan-control.png) **Fan Control** — Set fan rules by layer range and preview the fan curve before applying | ![Light Theme](screenshots/08-light-theme.png) **Light and Dark Themes** — Switch at any time |
-
-**Realistic view:** see the print as solid, lit strands in your filament colors, with a picker for Bambu filament colors (color data from [BambuStudio](https://github.com/bambulab/BambuStudio)).
 
 **Will it print:** the Analysis tab simulates cooling, bridges, overhangs, layer bonding and lifting from your file's temperatures, fan and speeds, and reports them in °C, mm, degrees and kPa. The results are estimates: several inputs are assumptions, not published values. Open **Advanced** to enter your own measurements (a test bridge, a part that lifted), which correct the estimates for your printer. Files that print objects one at a time from Cura can't be checked. On multi-material files, the Advanced menu shows only the selected material's defaults.
 
