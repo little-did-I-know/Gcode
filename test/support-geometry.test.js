@@ -80,3 +80,20 @@ describe('support geometry - a bridge runs from one anchor to the other', () => 
     assert.strictEqual(bridgeSpans([line(0, 0, 17, 0.6), line(17, 0.6, 34, 0)], towers, 0.42).length, 1);
   });
 });
+
+describe('support geometry - resting between two strands', () => {
+  const run = line(0, 0, 20, 0);
+  const offset = (...ys) => strandSupport(run, index(ys.map(y => line(0, y, 20, y))), 0.45).offset;
+
+  it('is supported by lines below on both sides', () => {
+    assert.strictEqual(offset(0.2, -0.25), 0);
+  });
+
+  it('still hangs when the lines below are all on one side', () => {
+    assert.ok(Math.abs(offset(0.25, 0.7) - 0.25) <= 0.01);
+  });
+
+  it('still hangs when the two sides are too far apart to meet under it', () => {
+    assert.ok(Math.abs(offset(0.3, -0.35) - 0.3) <= 0.01);
+  });
+});
