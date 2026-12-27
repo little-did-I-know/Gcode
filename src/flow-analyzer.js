@@ -89,42 +89,17 @@ export class FlowAnalyzer {
 
   // --- Layer Height Helpers ---
 
-  _computeLayerHeights(layerMoves, layerNums, profile) {
-    // Use profile-provided layer heights if available
-    if (profile._layerHeights) return profile._layerHeights;
-
+  // Height from each layer's Z, for slicers that write none with their paths.
+  _computeLayerHeights(layers) {
     const heights = {};
-    const defaultHeight = 0.2;
-
-    // Attempt to compute from zHeight differences between consecutive layers
-    for (let i = 0; i < layerNums.length; i++) {
-      const layerNum = layerNums[i];
-      const moves = layerMoves[layerNum];
-      if (!moves || moves.length === 0) {
-        heights[layerNum] = defaultHeight;
-        continue;
-      }
-
-      // Try to get zHeight from first move of this layer
-      const thisZ = moves[0].z ?? moves[0].zHeight;
-      if (thisZ != null && i > 0) {
-        const prevLayerNum = layerNums[i - 1];
-        const prevMoves = layerMoves[prevLayerNum];
-        if (prevMoves && prevMoves.length > 0) {
-          const prevZ = prevMoves[0].z ?? prevMoves[0].zHeight;
-          if (prevZ != null) {
-            const diff = thisZ - prevZ;
-            if (diff > 0 && diff < 2) {
-              heights[layerNum] = diff;
-              continue;
-            }
-          }
-        }
-      }
-
-      heights[layerNum] = defaultHeight;
+    let below = 0;
+    for (const { number, zHeight } of layers) {
+      if (!(zHeight > 0)) continue;
+      if (zHeight < below) below = 0; // the next object starts on the bed
+      const height = zHeight - below;
+      if (height > 0 && height < 2) heights[number] = height;
+      below = zHeight;
     }
-
     return heights;
   }
 
@@ -148,14 +123,14 @@ export class FlowAnalyzer {
     if (layerNums.length === 0) return;
 
     // Compute layer heights
-    const layerHeights = this._computeLayerHeights(layerMoves, layerNums, profile);
+    const layerHeights = this._computeLayerHeights(profile._layers || []);
 
     // Per-layer analysis
     for (const layerNum of layerNums) {
       const moves = layerMoves[layerNum];
       if (!moves || moves.length === 0) continue;
 
-      const layerHeight = layerHeights[layerNum] ?? 0.2;
+      const fromZ = layerHeights[layerNum] ?? 0.2;
 
       // Track per-layer aggregates for findings
       let worstFlow = 0;
@@ -206,7 +181,8 @@ export class FlowAnalyzer {
         const moveTime = moveDistance / moveSpeed;
 
         const volumetricFlow = eLength * filamentArea / moveTime; // mm^3/s
-        const lineWidth = eLength * filamentArea / (layerHeight * moveDistance); // mm
+        const height = profile._strandStateAt?.(move.lineIndex).height || fromZ;
+        const lineWidth = eLength * filamentArea / (height * moveDistance); // mm
         const flowRatio = volumetricFlow / effectiveMaxFlow; // 0..1+
 
         this._overlayData.set(`${layerNum}:${mi}`, {

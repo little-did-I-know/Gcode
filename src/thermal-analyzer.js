@@ -1,3 +1,4 @@
+import { scanConditions, conditionsAt } from './print-conditions.js';
 import { getMaterialProfile } from './material-profiles.js';
 
 const EXPOSURE_FACTORS = {
@@ -161,42 +162,16 @@ export class ThermalAnalyzer {
     return dist;
   }
 
-  // --- Fan State Tracking ---
-
-  _parseFanStates(lines) {
-    const states = {};
-    let currentLayer = -1;
-    let currentSpeed = 0;
-    let hasFanCommand = false;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      const layerMatch = trimmed.match(/^;LAYER:(\d+)/);
-      if (layerMatch) {
-        currentLayer = parseInt(layerMatch[1], 10);
-        if (hasFanCommand) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      const m106 = trimmed.match(/^M106\s+S([\d.]+)/i);
-      if (m106) {
-        currentSpeed = parseFloat(m106[1]) / 255;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      if (trimmed.match(/^M107/i)) {
-        currentSpeed = 0;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = 0;
-        }
-      }
+  // Part fan over a layer, weighted by the length printed at each speed.
+  _layerFanSpeed(moves, events) {
+    let total = 0, weighted = 0;
+    for (const m of moves) {
+      if (!m.extrude) continue;
+      const length = Math.hypot(m.x2 - m.x1, m.y2 - m.y1);
+      total += length;
+      weighted += length * conditionsAt(events, m.lineIndex).fan;
     }
-    return states;
+    return total > 0 ? weighted / total : 0;
   }
 
   // --- Ambient Temperature Inference ---
@@ -260,9 +235,9 @@ export class ThermalAnalyzer {
     const chamberFactor = chamberType === 'heated' ? 0.2 : chamberType === 'enclosed' ? 0.5 : 1.0;
 
     // Parse fan states if raw lines available
-    let fanStates = {};
+    let fanEvents = [];
     if (profile._parsedLines) {
-      fanStates = this._parseFanStates(profile._parsedLines);
+      fanEvents = scanConditions(profile._parsedLines);
     }
 
     // Infer ambient temp
@@ -360,7 +335,7 @@ export class ThermalAnalyzer {
       }
       layerCoolingTimes.push({ layerNum, layerTime });
 
-      const fanSpeed = fanStates[layerNum] ?? 0;
+      const fanSpeed = this._layerFanSpeed(moves, fanEvents);
       const fanBoost = 1 + fanSpeed * (material.coolingSensitivity || 0.5);
 
       // Snapshot temperature at layer start (after between-layer cooling).
@@ -808,9 +783,9 @@ export class ThermalAnalyzer {
     const chamberFactor = chamberType === 'heated' ? 0.2 : chamberType === 'enclosed' ? 0.5 : 1.0;
 
     // Parse fan states if raw lines available
-    let fanStates = {};
+    let fanEvents = [];
     if (profile._parsedLines) {
-      fanStates = this._parseFanStates(profile._parsedLines);
+      fanEvents = scanConditions(profile._parsedLines);
     }
 
     // Infer ambient temp
@@ -904,7 +879,7 @@ export class ThermalAnalyzer {
       }
       layerCoolingTimes.push({ layerNum, layerTime });
 
-      const fanSpeed = fanStates[layerNum] ?? 0;
+      const fanSpeed = this._layerFanSpeed(moves, fanEvents);
       const fanBoost = 1 + fanSpeed * (material.coolingSensitivity || 0.5);
 
       _layerTemp.set(temperature);

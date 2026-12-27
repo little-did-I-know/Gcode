@@ -279,47 +279,6 @@ describe('ThermalAnalyzer - Findings', () => {
 });
 
 // ============================================================
-// 5. Fan State Tracking
-// ============================================================
-
-describe('ThermalAnalyzer - Fan State Tracking', () => {
-  it('parses M106 S values to fan speed 0-1', () => {
-    const ta = new ThermalAnalyzer();
-    const lines = [
-      ';LAYER:0',
-      'M106 S0',
-      ';LAYER:1',
-      'M106 S127',
-      ';LAYER:2',
-      'M106 S255',
-    ];
-    const fanStates = ta._parseFanStates(lines);
-    assert.ok(fanStates[0] !== undefined, 'Should have layer 0 fan state');
-    assert.ok(Math.abs(fanStates[0] - 0) < 0.01, `Layer 0 fan should be ~0, got ${fanStates[0]}`);
-    assert.ok(Math.abs(fanStates[1] - 0.498) < 0.02, `Layer 1 fan should be ~0.5, got ${fanStates[1]}`);
-    assert.ok(Math.abs(fanStates[2] - 1.0) < 0.01, `Layer 2 fan should be ~1.0, got ${fanStates[2]}`);
-  });
-
-  it('parses M107 as fan off', () => {
-    const ta = new ThermalAnalyzer();
-    const lines = [
-      ';LAYER:0',
-      'M106 S255',
-      ';LAYER:1',
-      'M107',
-    ];
-    const fanStates = ta._parseFanStates(lines);
-    assert.ok(Math.abs(fanStates[1] - 0) < 0.01, `After M107, fan should be 0, got ${fanStates[1]}`);
-  });
-
-  it('returns empty object for no fan commands', () => {
-    const ta = new ThermalAnalyzer();
-    const fanStates = ta._parseFanStates([';LAYER:0', 'G1 X10 Y10']);
-    assert.deepStrictEqual(fanStates, {});
-  });
-});
-
-// ============================================================
 // 6. Ambient Temperature Inference
 // ============================================================
 
