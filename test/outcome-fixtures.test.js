@@ -52,3 +52,11 @@ describe('OutcomeEngine on walls resting between two lower lines', () => {
     }
   });
 });
+
+describe('OutcomeEngine where a wall starts just before a bridge', () => {
+  it('finds no overhang under the bridges', async () => {
+    const engine = await analyze('08_bridge_spans_baseline.gcode');
+    assert.deepStrictEqual(of(engine, 'overhang'), []);
+    assert.strictEqual(of(engine, 'bridge').length, 1);
+  });
+});

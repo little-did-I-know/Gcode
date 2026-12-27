@@ -10101,6 +10101,7 @@ const OUTCOME_MOVES_PER_YIELD = 4000;
 // Slicers leave a release gap above supports, and space support lines apart
 const OUTCOME_SUPPORT_GAP_MM = 0.5;
 const OUTCOME_SUPPORT_REACH_MM = 1.5;
+const OUTCOME_BRIDGE_LEAD_MM = 1;
 // Purge towers, supports and bed aids are sacrificial: they hold things up but are not judged
 const OUTCOME_NOT_JUDGED = /PRIME|TOWER|WIPE|FLUSH|SUPPORT|SKIRT|BRIM/i;
 const OUTCOME_SPARSE = /^(FILL|SPARSE|GRID|GYROID|HONEYCOMB|LIGHTNING)/i;
@@ -10392,6 +10393,7 @@ class OutcomeEngine {
       }
       if (result.verdict !== 'fine' && (!longest || result.sagMm > longest.sagMm)) longest = { ...result, ...span, c };
     }
+    this._joinBridgeLeads(layer.moves, bridged);
     this._sag.set(layer.layerNum, sag);
     if (!longest) return;
     const status = longest.c.set.calibration.calibrated.bridge ? 'calibrated' : 'estimated';
@@ -10399,6 +10401,18 @@ class OutcomeEngine {
       `Bridge, ${longest.spanMm.toFixed(0)} mm span`,
       `${longest.spanMm.toFixed(0)} mm span, sag ${longest.sagMm.toFixed(1)} mm (${status}). ${longest.c.set.material.type}, fan ${Math.round(longest.c.fan * 100)}%, soft for ${longest.softSeconds.toFixed(0)} s.`,
       { spanMm: longest.spanMm, sagMm: longest.sagMm, status }));
+  }
+
+  // A very short strand running into or out of a bridge is the end of that bridge,
+  // not an overhang of its own.
+  _joinBridgeLeads(moves, bridged) {
+    const spanned = bridged.slice();
+    const joins = (a, b) => a && b && b.extrude && a.extrude && Math.hypot(a.x2 - b.x1, a.y2 - b.y1) <= 0.01;
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (spanned[i] || Math.hypot(m.x2 - m.x1, m.y2 - m.y1) >= OUTCOME_BRIDGE_LEAD_MM) continue;
+      if ((spanned[i + 1] && joins(m, moves[i + 1])) || (spanned[i - 1] && joins(moves[i - 1], m))) bridged[i] = 1;
+    }
   }
 
   // Each separate footprint on the bed is judged on its own size.
