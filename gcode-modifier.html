@@ -1473,7 +1473,7 @@ main { display: flex; flex: 1; overflow: hidden; }
         <button class="tab" data-tab="recovery" onclick="switchTab('recovery')" data-tooltip="Resume a failed print from a specific layer">Recovery</button>
         <button class="tab" data-tab="cooling" onclick="switchTab('cooling')" data-tooltip="Fan speed profiles and cooling analysis">Cooling</button>
         <button class="tab" data-tab="pa-tuner" onclick="switchTab('pa-tuner')" data-tooltip="Generate pressure advance calibration patterns">PA Tuning</button>
-        <button class="tab" data-tab="analysis" onclick="switchTab('analysis')" data-tooltip="Run diagnostics to find potential print problems">Analysis</button>
+        <button class="tab" data-tab="analysis" onclick="switchTab('analysis')" data-tooltip="Estimate whether the file will print as sliced, and find likely problems">Analysis</button>
       </div>
 
       <!-- PAUSE TAB -->
@@ -1800,6 +1800,7 @@ main { display: flex; flex: 1; overflow: hidden; }
             </select>
           </div>
           <button onclick="runAnalysis()" style="margin-top:8px;width:100%;padding:6px;font-size:12px;background:var(--accent);color:#fff;border:none;border-radius:4px;cursor:pointer">Run Analysis</button>
+          <div class="hint">Results are estimates, not yet compared with real prints. <a href="https://github.com/little-did-I-know/Gcode/wiki/Analysis-Method" target="_blank" rel="noopener" style="color:var(--accent)">How it works</a></div>
         </div>
 
         <div id="analysisThresholds" class="panel collapsed">
@@ -15588,7 +15589,7 @@ const Onboarding = {
     {
       target: '#viewCodeBtn',
       title: 'Switch Views',
-      text: 'Toggle between the code editor and 3D visual preview with Space. Press W for warp prediction view.'
+      text: 'Toggle between the code editor and 3D visual preview with Space. After running analysis, press W for the warp view.'
     },
     {
       target: '.tabs',
@@ -15598,7 +15599,7 @@ const Onboarding = {
     {
       target: '[data-tab="analysis"]',
       title: 'Analysis & Diagnostics',
-      text: 'Run diagnostics to detect cooling issues, overhangs, retraction problems, and more. Results appear as heatmap overlays.'
+      text: 'Check whether the file will print as sliced: bridges, overhangs, layer bonding and lifting, plus motion, structure, retraction and flow checks. Results are estimates.'
     },
     {
       target: '.preview-toolbar',

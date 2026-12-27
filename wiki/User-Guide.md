@@ -306,76 +306,23 @@ Select a move and press **Delete** or **Backspace** to remove it. The surroundin
 
 ## Analysis
 
-The Analysis tab runs three independent analysis engines over your G-code and produces findings with overlay visualizations.
+The Analysis tab (key **9**) checks a sliced file for likely problems. **Will It Print** answers whether it will print as sliced, looking at layer bonding, bridges, overhangs and lifting. Further checks cover motion, structure, heat, retraction and flow. The results are estimates and none has been compared with a real print.
 
-### Running Analysis
+1. Check the **material** and choose the **environment**
+2. Set the **analysis depth** (it changes the thermal heatmaps)
+3. Click **Run Analysis**
 
-1. Switch to the **Analysis** tab (key **9**)
-2. Select your **material** and **chamber type** (open, enclosed, or heated)
-3. Set the **analysis depth** slider (higher = finer grid but slower)
-4. Click **Run Analysis**
+Full documentation is in the project wiki:
 
-Analysis time ranges from ~1 second (low depth, small file) to ~10 seconds (high depth, large file).
-
-### Overlay Modes
-
-After analysis completes, select an overlay mode from the dropdown to colorize the 3D view:
-
-| Overlay | What it shows | Scale |
-|---|---|---|
-| Cooling Time | Time until next extrusion on each cell | Seconds |
-| Heat Accumulation | Temperature above glass transition | 0–100% |
-| Cooling Effectiveness | How much the filament has cooled from deposition temp | 0–100% |
-| Temperature | Absolute temperature at each cell | °C |
-| Warping Risk | Predicted deformation per cell | mm |
-| Layer Bond | Overlap with previous layer | 0–100% |
-| Extrusion Consistency | Deviation from mean flow rate | 0–100% score |
-| Max Velocity | Achievable speed at each move | mm/s |
-
-### Findings Panel
-
-Findings appear as cards below the overlay selector:
-
-- **Critical** (red) — likely print failure
-- **Warning** (yellow) — potential issue, may succeed
-- **Info** (blue) — analysis complete, no issues
-
-Click a finding to navigate to the affected layer and location. Each finding includes:
-- Description of the issue
-- Measured value vs. threshold
-- Suggestions for fixing the issue
-
-### Finding Categories
-
-| Category | Source | Examples |
-|---|---|---|
-| `cooling-time` | Thermal | "Layer cools for only 2.1s — minimum is 8s for PLA" |
-| `heat-accumulation` | Thermal | "Heat buildup at 85% — risk of sagging or deformation" |
-| `cooling-effectiveness` | Thermal | "Poor cooling at 23% — material stays hot too long" |
-| `warp-failure` | Thermal | "Print likely to fail — warp exceeds bed adhesion capacity" |
-| `layer-bond` | Structural | "Only 8% overlap with previous layer — weak bond" |
-| `seam` | Structural | "Extrusion consistency drops to 45% at seam" |
-| `velocity` | Motion | "Requested 150mm/s but max achievable is 89mm/s" |
-| `acceleration` | Motion | "Acceleration exceeds printer capability" |
+- [Analysis](https://github.com/little-did-I-know/Gcode/wiki/Analysis): how to use it
+- [Analysis Method](https://github.com/little-did-I-know/Gcode/wiki/Analysis-Method): decisions, assumptions and how to change them
+- [Analysis Theory](https://github.com/little-did-I-know/Gcode/wiki/Analysis-Theory): formulas and thresholds
 
 ---
 
 ## Warp View
 
-Press **W** to switch to warp view. This shows a 3D deformation mesh over the print footprint.
-
-- **Color** indicates thermal warp risk (blue = low, red = high)
-- **Z deformation** shows how edges lift relative to the center — edges deform more due to stress concentrations at the part boundary
-- **Scale slider** adjusts the deformation exaggeration for visibility (does not change the underlying data)
-
-Warp prediction requires running analysis first. The warp model accounts for:
-- Material CTE (coefficient of thermal expansion)
-- Glass transition temperature
-- Local material density (sparse structures like lattices warp less)
-- Distance from part centroid (edges lift more)
-- Chamber type (heated chambers reduce warp)
-
-See [Analysis Theory](Analysis-Theory) for the full warp model.
+Press **W** after running analysis. Colour shows where heat stress concentrates, and edges are drawn lifted so the pattern is easy to see. The slider exaggerates the shape. It is a rough picture, separate from the lifting check in Will It Print, and its millimetres are not a measurement.
 
 ---
 
@@ -415,15 +362,7 @@ Select your firmware from the dropdown at the top. This affects pause commands, 
 
 ## Material Selection
 
-Select your filament material before running analysis. The material choice affects:
-
-- **Thermal thresholds** — glass transition temperature, heat deflection temperature
-- **Warp prediction** — coefficient of thermal expansion, adhesion coefficient
-- **Cooling requirements** — minimum layer time, cooling sensitivity
-
-Available materials: PLA, PETG, ABS, ASA, TPU, PC, PLA-CF, PETG-CF, ABS-GF, ASA-CF, PC-FR, PET-CF, PA-CF, PA6-CF, PA6-GF, PPA-CF, PPS-CF, Nylon
-
-See [Analysis Theory — Material Properties](Analysis-Theory#material-properties-reference) for the full properties table.
+The material is read from the file when possible. Check it before running analysis, because every check that uses temperature depends on it. You can also load your own as JSON. Values for each material are listed in [Analysis Theory](https://github.com/little-did-I-know/Gcode/wiki/Analysis-Theory#material-values).
 
 ---
 

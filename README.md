@@ -27,15 +27,15 @@ It works in the light theme too:
 
 | | |
 |---|---|
-| ![3D Visualization](screenshots/03-visual-view.png) **3D Visualization** — WebGL layer viewer with motion-type coloring, travel moves, and interactive camera | ![Print Analysis](screenshots/22-analysis-overlay.png) **Print Analysis** — Thermal simulation, structural analysis, and motion kinematics with 21 heatmap overlay modes |
-| ![Warp Prediction](screenshots/23-warp-view.png) **Warp Prediction** — 3D warp mesh with material-aware failure prediction and adjustable deformation preview | ![Hole Detection](screenshots/10-hole-detection.png) **Hole Detection** — Scan all layers to find holes, calculate insert depths, and auto-add pauses |
+| ![3D Visualization](screenshots/03-visual-view.png) **3D Visualization** — WebGL layer viewer with motion-type coloring, travel moves, and interactive camera | ![Print Analysis](screenshots/22-analysis-overlay.png) **Print Analysis** — A will-it-print check plus thermal, structural, motion, retraction and flow checks, with 21 heatmap overlay modes |
+| ![Warp Prediction](screenshots/23-warp-view.png) **Warp View** — 3D picture of where heat stress concentrates, with an adjustable deformation scale | ![Hole Detection](screenshots/10-hole-detection.png) **Hole Detection** — Scan all layers to find holes, calculate insert depths, and auto-add pauses |
 | ![Simulation](screenshots/16-playback.gif) **Print Simulation** — Move-by-move playback with speed control and automatic pause detection | ![Edit Mode](screenshots/21-edit-mode.gif) **Edit Mode** — Select, edit, or delete individual G-code moves directly in 3D with live preview |
 | ![Modifications](screenshots/05-visual-with-mod.png) **Layer Modifications** — Pauses, filament changes, Z-offsets, eject sequences, recovery, and custom G-code | ![Reference](screenshots/12-reference-tab.png) **G-code Reference** — 40+ commands with firmware-specific notes and click-to-insert |
 | ![Realistic View](screenshots/24-realistic.gif) **Realistic View** — The print drawn as solid, lit strands in your filament colors | ![Will It Print](screenshots/25-will-it-print.png) **Will It Print** — Bridges, overhangs, layer bonding and lifting, reported in real units |
 | ![Export Review](screenshots/26-export-review.png) **Export Review** — Compare before and after, line by line and in 3D, before saving | ![Vortek Toolhead](screenshots/27-vortek-hud.png) **Vortek Support** — Detects H2C toolhead changes and shows the active nozzle and filament |
 | ![Fan Control](screenshots/28-fan-control.png) **Fan Control** — Set fan rules by layer range and preview the fan curve before applying | ![Light Theme](screenshots/08-light-theme.png) **Light and Dark Themes** — Switch at any time |
 
-**Will it print:** the Analysis tab simulates cooling, bridges, overhangs, layer bonding and lifting from your file's temperatures, fan and speeds, and reports them in °C, mm, degrees and kPa. The results are estimates: several inputs are assumptions, not published values. Open **Advanced** to enter your own measurements (a test bridge, a part that lifted), which correct the estimates for your printer. Files that print objects one at a time from Cura can't be checked. On multi-material files, the Advanced menu shows only the selected material's defaults.
+**Will it print:** the Analysis tab simulates cooling, bridges, overhangs, layer bonding and lifting from your file's temperatures, fan and speeds, and reports them in °C, mm, degrees and kPa. The results are estimates: several inputs are assumptions, not published values. Open **Advanced** to enter your own measurements (a test bridge, a part that lifted), which correct the estimates for your printer. Files that print objects one at a time from Cura can't be checked. On multi-material files, the Advanced menu shows only the selected material's defaults. No result has been compared with a real print yet. [How the method works and what it assumes](../../wiki/Analysis-Method).
 
 ## Getting Started
 
@@ -66,7 +66,8 @@ Edit files in `src/`, not `gcode-modifier.html` directly. Run both commands befo
 ## Documentation
 
 - **[User Guide](../../wiki)** — detailed feature documentation, keyboard shortcuts, firmware profiles
-- **[Analysis Theory](../../wiki)** — thermal model, structural analysis, motion kinematics
+- **[Analysis Method](../../wiki/Analysis-Method)** — decisions, assumptions and how to change them
+- **[Analysis Theory](../../wiki/Analysis-Theory)** — formulas and thresholds
 - **[DISCLAIMER.md](DISCLAIMER.md)** — safety notice and liability
 
 ## License
