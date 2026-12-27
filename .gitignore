@@ -9,3 +9,4 @@ gcode_files
 Sample_file/
 docs/plans
 .DS_Store
+__pycache__/
