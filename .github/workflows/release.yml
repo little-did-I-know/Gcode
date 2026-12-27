@@ -1,0 +1,34 @@
+name: Release
+
+# Pushing a version tag (for example v1.0.0) builds a draft release to check and publish by hand
+on:
+  push:
+    tags: ['v*']
+
+permissions:
+  contents: write
+
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 20
+      - run: node build.js
+      - name: Verify built file is up to date
+        run: git diff --exit-code gcode-modifier.html
+      - name: Run tests
+        run: |
+          node --test test/*.test.js
+          python3 -m unittest discover -s companion/tests
+      - name: Create draft release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: >
+          gh release create "$GITHUB_REF_NAME" gcode-modifier.html
+          --draft --verify-tag
+          --title "G-Code Modifier $GITHUB_REF_NAME"
+          --notes "Download gcode-modifier.html and open it in your browser. There is nothing to install."
+          --generate-notes
