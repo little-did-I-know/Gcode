@@ -195,3 +195,21 @@ describe('OutcomeEngine - support-only layers', () => {
     assert.strictEqual(found[0].location.layer, 2);
   });
 });
+
+describe('OutcomeEngine - strands leading into or out of a bridge', () => {
+  // a 34 mm crossing that carries on past the far support for `tail` mm
+  const layers = tail => ({
+    0: [move(0, -5, 0, 5), move(34, -5, 34, 5)],
+    1: [move(0, 0, 34, 0, 'OVERHANG'), move(34, 0, 34 + tail, 0)],
+  });
+
+  it('counts a tail under 1 mm as part of the bridge', () => {
+    const engine = run(layers(0.6));
+    assert.strictEqual(of(engine, 'bridge').length, 1);
+    assert.deepStrictEqual(of(engine, 'overhang'), []);
+  });
+
+  it('still judges a longer strand hanging past the support', () => {
+    assert.strictEqual(of(run(layers(6)), 'overhang').length, 1);
+  });
+});

@@ -39,3 +39,24 @@ describe('OutcomeEngine with supports printed on their own in-between layers', (
     assert.deepStrictEqual([...of(engine, 'overhang'), ...of(engine, 'bridge')].map(f => `${f.location.layer} ${f.title}`), []);
   });
 });
+
+describe('OutcomeEngine on walls resting between two lower lines', () => {
+  it('finds no overhang on a flat plate', async () => {
+    assert.deepStrictEqual(of(await analyze('13_warp_plate_baseline.gcode'), 'overhang'), []);
+  });
+
+  it('still reports the 60 degree wedge', async () => {
+    for (const name of ['09_overhang_angles_baseline.gcode', '09_overhang_angles_supports.gcode']) {
+      const found = of(await analyze(name), 'overhang');
+      assert.ok(found.some(f => f.severity === 'critical'), name);
+    }
+  });
+});
+
+describe('OutcomeEngine where a wall starts just before a bridge', () => {
+  it('finds no overhang under the bridges', async () => {
+    const engine = await analyze('08_bridge_spans_baseline.gcode');
+    assert.deepStrictEqual(of(engine, 'overhang'), []);
+    assert.strictEqual(of(engine, 'bridge').length, 1);
+  });
+});

@@ -6443,6 +6443,8 @@ const TOUCHING_MM = 0.01;
 const BRIDGE_OVERLAP = 0.95;
 // A strand in air holds only its own straight line; further off it than this, it is not bridging
 const BRIDGE_BOW_MM = 1;
+// Lines below on both sides, this many widths apart at most, leave no real gap under a strand
+const GROOVE_WIDTHS = 1.2;
 const cellKey = (gx, gy) => gx * 100003 + gy;
 
 function buildSegmentIndex(moves, times, cellMm = 2) {
@@ -6464,14 +6466,32 @@ function buildSegmentIndex(moves, times, cellMm = 2) {
   return { moves, times, cells, cellMm };
 }
 
-function distanceToSegment(x, y, m) {
+function closestPoint(x, y, m) {
   const dx = m.x2 - m.x1, dy = m.y2 - m.y1;
   const lengthSq = dx * dx + dy * dy;
   const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - m.x1) * dx + (y - m.y1) * dy) / lengthSq));
-  return Math.hypot(x - m.x1 - t * dx, y - m.y1 - t * dy);
+  return { x: m.x1 + t * dx, y: m.y1 + t * dy };
 }
 
-function nearestBelow(index, x, y) {
+function distanceToSegment(x, y, m) {
+  const p = closestPoint(x, y, m);
+  return Math.hypot(x - p.x, y - p.y);
+}
+
+// How far a point of `move` hangs out: nothing when it rests in the groove between two lines.
+function overhangAt(move, index, x, y, width) {
+  const length = Math.hypot(move.x2 - move.x1, move.y2 - move.y1) || 1;
+  const nx = -(move.y2 - move.y1) / length, ny = (move.x2 - move.x1) / length;
+  // lines beside the strand, not ones merely ahead of or behind the point
+  const beside = sign => p => sign * ((p.x - x) * nx + (p.y - y) * ny) > Math.hypot(p.x - x, p.y - y) / 2;
+  const nearest = nearestBelow(index, x, y);
+  if (!nearest) return Infinity;
+  const left = nearestBelow(index, x, y, beside(1)), right = nearestBelow(index, x, y, beside(-1));
+  return left && right && left.distance + right.distance <= width * GROOVE_WIDTHS ? 0 : nearest.distance;
+}
+
+// `keep(point)` limits the search to closest points it accepts.
+function nearestBelow(index, x, y, keep = null) {
   const gx = Math.floor(x / index.cellMm), gy = Math.floor(y / index.cellMm);
   let distance = Infinity, nearest = -1;
   for (let ix = gx - 1; ix <= gx + 1; ix++) {
@@ -6480,7 +6500,7 @@ function nearestBelow(index, x, y) {
       if (!list) continue;
       for (const i of list) {
         const d = distanceToSegment(x, y, index.moves[i]);
-        if (d < distance) { distance = d; nearest = i; }
+        if (d < distance && (keep === null || keep(closestPoint(x, y, index.moves[i])))) { distance = d; nearest = i; }
       }
     }
   }
@@ -6543,8 +6563,7 @@ function strandSupport(move, index, width, stepMm = 0.5) {
   const distances = [];
   for (let s = 0; s <= count; s++) {
     const t = s / count;
-    const hit = nearestBelow(index, move.x1 + (move.x2 - move.x1) * t, move.y1 + (move.y2 - move.y1) * t);
-    distances.push(hit ? hit.distance : Infinity);
+    distances.push(overhangAt(move, index, move.x1 + (move.x2 - move.x1) * t, move.y1 + (move.y2 - move.y1) * t, width));
   }
   distances.sort((a, b) => a - b);
   const mid = nearestBelow(index, (move.x1 + move.x2) / 2, (move.y1 + move.y2) / 2);
@@ -10082,6 +10101,7 @@ const OUTCOME_MOVES_PER_YIELD = 4000;
 // Slicers leave a release gap above supports, and space support lines apart
 const OUTCOME_SUPPORT_GAP_MM = 0.5;
 const OUTCOME_SUPPORT_REACH_MM = 1.5;
+const OUTCOME_BRIDGE_LEAD_MM = 1;
 // Purge towers, supports and bed aids are sacrificial: they hold things up but are not judged
 const OUTCOME_NOT_JUDGED = /PRIME|TOWER|WIPE|FLUSH|SUPPORT|SKIRT|BRIM/i;
 const OUTCOME_SPARSE = /^(FILL|SPARSE|GRID|GYROID|HONEYCOMB|LIGHTNING)/i;
@@ -10373,6 +10393,7 @@ class OutcomeEngine {
       }
       if (result.verdict !== 'fine' && (!longest || result.sagMm > longest.sagMm)) longest = { ...result, ...span, c };
     }
+    this._joinBridgeLeads(layer.moves, bridged);
     this._sag.set(layer.layerNum, sag);
     if (!longest) return;
     const status = longest.c.set.calibration.calibrated.bridge ? 'calibrated' : 'estimated';
@@ -10380,6 +10401,18 @@ class OutcomeEngine {
       `Bridge, ${longest.spanMm.toFixed(0)} mm span`,
       `${longest.spanMm.toFixed(0)} mm span, sag ${longest.sagMm.toFixed(1)} mm (${status}). ${longest.c.set.material.type}, fan ${Math.round(longest.c.fan * 100)}%, soft for ${longest.softSeconds.toFixed(0)} s.`,
       { spanMm: longest.spanMm, sagMm: longest.sagMm, status }));
+  }
+
+  // A very short strand running into or out of a bridge is the end of that bridge,
+  // not an overhang of its own.
+  _joinBridgeLeads(moves, bridged) {
+    const spanned = bridged.slice();
+    const joins = (a, b) => a && b && b.extrude && a.extrude && Math.hypot(a.x2 - b.x1, a.y2 - b.y1) <= 0.01;
+    for (let i = 0; i < moves.length; i++) {
+      const m = moves[i];
+      if (spanned[i] || Math.hypot(m.x2 - m.x1, m.y2 - m.y1) >= OUTCOME_BRIDGE_LEAD_MM) continue;
+      if ((spanned[i + 1] && joins(m, moves[i + 1])) || (spanned[i - 1] && joins(moves[i - 1], m))) bridged[i] = 1;
+    }
   }
 
   // Each separate footprint on the bed is judged on its own size.

@@ -5,6 +5,8 @@ const TOUCHING_MM = 0.01;
 const BRIDGE_OVERLAP = 0.95;
 // A strand in air holds only its own straight line; further off it than this, it is not bridging
 const BRIDGE_BOW_MM = 1;
+// Lines below on both sides, this many widths apart at most, leave no real gap under a strand
+const GROOVE_WIDTHS = 1.2;
 const cellKey = (gx, gy) => gx * 100003 + gy;
 
 export function buildSegmentIndex(moves, times, cellMm = 2) {
@@ -26,14 +28,32 @@ export function buildSegmentIndex(moves, times, cellMm = 2) {
   return { moves, times, cells, cellMm };
 }
 
-function distanceToSegment(x, y, m) {
+function closestPoint(x, y, m) {
   const dx = m.x2 - m.x1, dy = m.y2 - m.y1;
   const lengthSq = dx * dx + dy * dy;
   const t = lengthSq === 0 ? 0 : Math.max(0, Math.min(1, ((x - m.x1) * dx + (y - m.y1) * dy) / lengthSq));
-  return Math.hypot(x - m.x1 - t * dx, y - m.y1 - t * dy);
+  return { x: m.x1 + t * dx, y: m.y1 + t * dy };
 }
 
-export function nearestBelow(index, x, y) {
+function distanceToSegment(x, y, m) {
+  const p = closestPoint(x, y, m);
+  return Math.hypot(x - p.x, y - p.y);
+}
+
+// How far a point of `move` hangs out: nothing when it rests in the groove between two lines.
+function overhangAt(move, index, x, y, width) {
+  const length = Math.hypot(move.x2 - move.x1, move.y2 - move.y1) || 1;
+  const nx = -(move.y2 - move.y1) / length, ny = (move.x2 - move.x1) / length;
+  // lines beside the strand, not ones merely ahead of or behind the point
+  const beside = sign => p => sign * ((p.x - x) * nx + (p.y - y) * ny) > Math.hypot(p.x - x, p.y - y) / 2;
+  const nearest = nearestBelow(index, x, y);
+  if (!nearest) return Infinity;
+  const left = nearestBelow(index, x, y, beside(1)), right = nearestBelow(index, x, y, beside(-1));
+  return left && right && left.distance + right.distance <= width * GROOVE_WIDTHS ? 0 : nearest.distance;
+}
+
+// `keep(point)` limits the search to closest points it accepts.
+export function nearestBelow(index, x, y, keep = null) {
   const gx = Math.floor(x / index.cellMm), gy = Math.floor(y / index.cellMm);
   let distance = Infinity, nearest = -1;
   for (let ix = gx - 1; ix <= gx + 1; ix++) {
@@ -42,7 +62,7 @@ export function nearestBelow(index, x, y) {
       if (!list) continue;
       for (const i of list) {
         const d = distanceToSegment(x, y, index.moves[i]);
-        if (d < distance) { distance = d; nearest = i; }
+        if (d < distance && (keep === null || keep(closestPoint(x, y, index.moves[i])))) { distance = d; nearest = i; }
       }
     }
   }
@@ -105,8 +125,7 @@ export function strandSupport(move, index, width, stepMm = 0.5) {
   const distances = [];
   for (let s = 0; s <= count; s++) {
     const t = s / count;
-    const hit = nearestBelow(index, move.x1 + (move.x2 - move.x1) * t, move.y1 + (move.y2 - move.y1) * t);
-    distances.push(hit ? hit.distance : Infinity);
+    distances.push(overhangAt(move, index, move.x1 + (move.x2 - move.x1) * t, move.y1 + (move.y2 - move.y1) * t, width));
   }
   distances.sort((a, b) => a - b);
   const mid = nearestBelow(index, (move.x1 + move.x2) / 2, (move.y1 + move.y2) / 2);
