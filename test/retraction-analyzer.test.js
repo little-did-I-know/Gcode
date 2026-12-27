@@ -173,45 +173,62 @@ describe('RetractionAnalyzer - Missing Retraction', () => {
 });
 
 describe('RetractionAnalyzer - Excessive Retractions', () => {
-  it('detects dense retraction clusters', () => {
-    const a = new RetractionAnalyzer();
-    const lines = [';LAYER:0'];
+  // Builds `count` retract/restart cycles with `fed` mm of new filament before each.
+  const run = (count, fed, { mode = 'M83', tools = 1, arcs = false, lengthParts = [0.8] } = {}) => {
+    const lines = [mode];
     const moves = [];
-    for (let i = 0; i < 8; i++) {
-      const x = 10 + i * 0.5;
-      lines.push(`G1 X${x} Y0 E${i + 1} F3000`);
-      lines.push(`G1 E${i} F2400`);
-      lines.push(`G0 X${x + 0.3} Y0.3 F6000`);
-      lines.push(`G1 E${i + 1} F2400`);
-      moves.push(
-        { x1: x - 0.5, y1: 0, x2: x, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: lines.length - 3 },
-        { x1: x, y1: 0, x2: x + 0.3, y2: 0.3, type: 'WALL-OUTER', extrude: false, feedRate: 6000, eLength: 0, lineIndex: lines.length - 1 },
-      );
+    const e = {};
+    let tool = 0;
+    const word = (delta) => {
+      e[tool] = (e[tool] || 0) + delta;
+      return (mode === 'M83' ? delta : e[tool]).toFixed(4);
+    };
+    for (let i = 0; i < count; i++) {
+      if (tools > 1) {
+        tool = i % tools;
+        lines.push(`T${tool}`);
+        if (mode === 'M82') lines.push(`G92 E${(e[tool] || 0).toFixed(4)}`);
+      }
+      lines.push(`${arcs ? 'G3' : 'G1'} X${10 + (i % 2)} Y0 ${arcs ? 'I0.5 J0 ' : ''}E${word(fed)}`);
+      moves.push({ x1: 9, y1: 0, x2: 10, y2: 0, type: 'FILL', extrude: true, feedRate: 3000, eLength: fed, lineIndex: lines.length - 1 });
+      for (const part of lengthParts) lines.push(`G1 E${word(-part)}`);
+      lines.push(`G1 E${word(lengthParts.reduce((x, y) => x + y, 0))}`);
     }
+    const a = new RetractionAnalyzer();
     a.analyze({ 0: moves }, makeProfile({ _parsedLines: lines }));
-    const excessive = a.getFindings().filter(f => f.category === 'excessive-retractions');
-    assert.ok(excessive.length > 0, 'should detect excessive retractions');
+    return a.getFindings().filter(f => f.category === 'excessive-retractions');
+  };
+
+  it('flags one stretch of filament retracted more than 25 times, once', () => {
+    const found = run(60, 0.01);
+    assert.strictEqual(found.length, 1);
+    assert.strictEqual(found[0].severity, 'warning');
   });
 
-  it('no finding for sparse retractions', () => {
-    const a = new RetractionAnalyzer();
-    const lines = [';LAYER:0'];
-    const moves = [];
-    // Only 3 retractions, widely spaced
-    for (let i = 0; i < 3; i++) {
-      const x = i * 20;
-      lines.push(`G1 X${x} Y0 E${i + 1} F3000`);
-      lines.push(`G1 E${i} F2400`);
-      lines.push(`G0 X${x + 15} Y0 F6000`);
-      lines.push(`G1 E${i + 1} F2400`);
-      moves.push(
-        { x1: x - 1, y1: 0, x2: x, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: lines.length - 3 },
-        { x1: x, y1: 0, x2: x + 15, y2: 0, type: 'WALL-OUTER', extrude: false, feedRate: 6000, eLength: 0, lineIndex: lines.length - 1 },
-      );
-    }
-    a.analyze({ 0: moves }, makeProfile({ _parsedLines: lines }));
-    const excessive = a.getFindings().filter(f => f.category === 'excessive-retractions');
-    assert.strictEqual(excessive.length, 0);
+  it('allows 25 retractions on one stretch', () => {
+    assert.deepStrictEqual(run(25, 0.01), []);
+  });
+
+  it('allows many retractions close together on the bed once the filament has moved on', () => {
+    assert.deepStrictEqual(run(60, 1), []);
+  });
+
+  it('uses the whole retraction length when it is split across a wipe', () => {
+    // 40 retractions over 0.8mm of filament: over the limit only with the full 0.8mm window
+    assert.strictEqual(run(40, 0.02, { lengthParts: [0.04, 0.76] }).length, 1);
+  });
+
+  it('counts filament fed by arc moves', () => {
+    assert.deepStrictEqual(run(60, 1, { arcs: true }), []);
+  });
+
+  it('follows absolute E mode', () => {
+    assert.strictEqual(run(40, 0.01, { mode: 'M82' }).length, 1);
+    assert.deepStrictEqual(run(40, 1, { mode: 'M82' }), []);
+  });
+
+  it('counts each filament separately', () => {
+    assert.deepStrictEqual(run(40, 0.01, { tools: 2 }), []);
   });
 });
 

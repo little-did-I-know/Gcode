@@ -9107,6 +9107,13 @@ class ThermalAnalyzer {
   }
 }
 
+// Grinding comes from the gears pulling the same filament again and again, so
+// retractions are counted per stretch of filament one retraction long. Cura caps
+// that at 90; no measured damage point was found, so 25 is a judgment call.
+const MAX_RETRACTIONS_PER_STRETCH = 25;
+const FIRMWARE_RETRACT_MM = 0.8; // G10 carries no length
+const MAX_TOOL = 31; // higher T numbers are printer commands, not filaments
+
 class RetractionAnalyzer {
   constructor() {
     this.name = 'retraction';
@@ -9185,6 +9192,19 @@ class RetractionAnalyzer {
       relativeE = hasNegativeE;
     }
     let retracted = false;
+    // Filament position and furthest point fed, kept separately for each tool
+    const spools = new Map();
+    let tool = 0;
+    const spool = () => {
+      if (!spools.has(tool)) spools.set(tool, { pos: 0, fed: 0 });
+      return spools.get(tool);
+    };
+    let current = null; // the retraction being made, which a wipe may split over lines
+    const retract = (i, length) => {
+      current = { lineIndex: i, type: 'retract', x: currentX, y: currentY, tool, fed: spool().fed, length };
+      events.push(current);
+      retracted = true;
+    };
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -9206,17 +9226,20 @@ class RetractionAnalyzer {
         continue;
       }
 
+      const toolMatch = cmd.match(/^T(\d+)\b/i);
+      if (toolMatch && Number(toolMatch[1]) <= MAX_TOOL) {
+        tool = Number(toolMatch[1]);
+        continue;
+      }
+      if (cmd.match(/^G92\b/i)) {
+        const e = cmd.match(/E([-\d.]+)/i);
+        if (e) currentE = parseFloat(e[1]);
+        continue;
+      }
+
       // Firmware retraction
       if (cmd.match(/^G10\b/i)) {
-        if (!retracted) {
-          events.push({
-            lineIndex: i,
-            type: 'retract',
-            x: currentX,
-            y: currentY,
-          });
-          retracted = true;
-        }
+        if (!retracted) retract(i, FIRMWARE_RETRACT_MM);
         continue;
       }
 
@@ -9234,9 +9257,8 @@ class RetractionAnalyzer {
         continue;
       }
 
-      // G0/G1 moves
-      const g01Match = cmd.match(/^G[01]\b/i);
-      if (!g01Match) continue;
+      // Moves, arcs included: they feed filament too
+      if (!cmd.match(/^G[0-3]\b/i)) continue;
 
       // Parse parameters
       const params = {};
@@ -9264,17 +9286,14 @@ class RetractionAnalyzer {
           currentE = params.E;
         }
 
+        const filament = spool();
+        filament.pos += eDelta;
+        filament.fed = Math.max(filament.fed, filament.pos);
+
         // Retraction: negative E (includes wipe moves with XY, e.g. BambuStudio)
         if (eDelta < -0.001) {
-          if (!retracted) {
-            events.push({
-              lineIndex: i,
-              type: 'retract',
-              x: currentX,
-              y: currentY,
-            });
-            retracted = true;
-          }
+          if (!retracted) retract(i, -eDelta);
+          else if (current) current.length -= eDelta;
         }
         // Deretraction: positive E, no XY movement (prime move)
         else if (eDelta > 0.001 && !hasX && !hasY) {
@@ -9516,17 +9535,6 @@ class RetractionAnalyzer {
       const moves = layerMoves[layerNum];
       if (!moves || moves.length === 0) continue;
 
-      // Per-layer retraction clustering for excessive-retractions detection
-      // Collect retraction events that fall within this layer's line range (once per layer)
-      const firstLineIdx = moves[0].lineIndex;
-      const lastLineIdx = moves[moves.length - 1].lineIndex;
-      const layerRetractionPositions = [];
-      for (const evt of events) {
-        if (evt.type === 'retract' && evt.lineIndex >= firstLineIdx && evt.lineIndex <= lastLineIdx) {
-          layerRetractionPositions.push(evt);
-        }
-      }
-
       // Build coverage grid from previous layer for stringing suppression
       const prevLayerMoves = li > 0 ? layerMoves[layerNums[li - 1]] : null;
       const coverageGrid = this._buildCoverageGrid(prevLayerMoves, cellSize);
@@ -9600,79 +9608,42 @@ class RetractionAnalyzer {
         }
 
       }
-
-      // Excessive retraction detection: cluster spatially within 5mm radius
-      this._detectExcessiveRetractions(layerRetractionPositions, layerNum, moves);
     }
+
+    this._detectExcessiveRetractions(events, layerMoves, layerNums);
   }
 
   // --- Finding Detectors ---
 
-  /**
-   * Cluster retraction events spatially per layer (within 5mm radius)
-   * and flag clusters with > 5 retractions.
-   */
-  _detectExcessiveRetractions(retractionPositions, layerNum, moves) {
-    if (retractionPositions.length <= 5) return;
+  // One finding each time the count on a stretch of filament passes the limit.
+  _detectExcessiveRetractions(events, layerMoves, layerNums) {
+    const layers = layerNums.filter(n => layerMoves[n]?.length);
+    const histories = new Map(); // tool -> { fed: [], start, over }
+    let li = 0;
 
-    // Simple clustering: for each retraction, count others within 5mm
-    const radius = 5;
-    const visited = new Set();
-    const clusters = [];
+    for (const evt of events) {
+      if (evt.type !== 'retract') continue;
+      if (!histories.has(evt.tool)) histories.set(evt.tool, { fed: [], start: 0, over: false });
+      const h = histories.get(evt.tool);
+      h.fed.push(evt.fed);
+      while (evt.fed - h.fed[h.start] > evt.length + 1e-6) h.start++;
+      const count = h.fed.length - h.start;
 
-    for (let i = 0; i < retractionPositions.length; i++) {
-      if (visited.has(i)) continue;
-      const cluster = [i];
-      visited.add(i);
+      const over = count > MAX_RETRACTIONS_PER_STRETCH;
+      const isNew = over && !h.over;
+      h.over = over;
+      if (!isNew || layers.length === 0) continue;
 
-      for (let j = i + 1; j < retractionPositions.length; j++) {
-        if (visited.has(j)) continue;
-        const dist = Math.hypot(
-          retractionPositions[j].x - retractionPositions[i].x,
-          retractionPositions[j].y - retractionPositions[i].y
-        );
-        if (dist <= radius) {
-          cluster.push(j);
-          visited.add(j);
-        }
-      }
+      while (li + 1 < layers.length && layerMoves[layers[li + 1]][0].lineIndex <= evt.lineIndex) li++;
+      const moves = layerMoves[layers[li]];
+      let mi = 0;
+      while (mi + 1 < moves.length && moves[mi + 1].lineIndex <= evt.lineIndex) mi++;
 
-      if (cluster.length > 5) {
-        // Compute cluster center
-        let cx = 0, cy = 0;
-        for (const idx of cluster) {
-          cx += retractionPositions[idx].x;
-          cy += retractionPositions[idx].y;
-        }
-        cx /= cluster.length;
-        cy /= cluster.length;
-
-        clusters.push({ cx, cy, count: cluster.length });
-      }
-    }
-
-    for (const cluster of clusters) {
-      // Find nearest move for finding location
-      let refMove = moves[0];
-      let refMoveIdx = 0;
-      let bestDist = Infinity;
-      for (let mi = 0; mi < moves.length; mi++) {
-        const m = moves[mi];
-        const mx = (m.x1 + m.x2) / 2;
-        const my = (m.y1 + m.y2) / 2;
-        const d = Math.hypot(mx - cluster.cx, my - cluster.cy);
-        if (d < bestDist) {
-          bestDist = d;
-          refMove = m;
-          refMoveIdx = mi;
-        }
-      }
-
-      this._addFinding('warning', 'excessive-retractions', layerNum, refMoveIdx, refMove,
-        'Excessive retractions in small area',
-        `${cluster.count} retractions clustered within 5mm radius at (${cluster.cx.toFixed(1)}, ${cluster.cy.toFixed(1)}) on layer ${layerNum}. This can cause filament grinding.`,
-        'Reduce travel moves in this area or enable combing/avoid-crossing-perimeters in slicer.',
-        { count: cluster.count, centerX: cluster.cx, centerY: cluster.cy });
+      this._addFinding('warning', 'excessive-retractions', layers[li], mi, moves[mi],
+        'Same filament retracted many times',
+        `${count} retractions within ${evt.length.toFixed(1)}mm of filament on layer ${layers[li]}. The gears pull the same spot again and again, which can grind it.`,
+        'Set a maximum retraction count or a longer minimum travel for retraction in your slicer.',
+        { count, filamentWindow: evt.length });
     }
   }
 
