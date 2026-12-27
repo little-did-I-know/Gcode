@@ -9373,6 +9373,24 @@ class RetractionAnalyzer {
     return true;
   }
 
+  // --- Where a string would show ---
+
+  // A travel shows when it crosses an outer wall, or runs outside all of them
+  // (between two parts). Inside the walls a string is hidden in the part.
+  _travelShows(move, walls) {
+    const side = (ax, ay, bx, by, px, py) => Math.sign((bx - ax) * (py - ay) - (by - ay) * (px - ax));
+    const midX = (move.x1 + move.x2) / 2;
+    const midY = (move.y1 + move.y2) / 2;
+    let inside = false;
+    for (const w of walls) {
+      if (side(move.x1, move.y1, move.x2, move.y2, w.x1, w.y1) * side(move.x1, move.y1, move.x2, move.y2, w.x2, w.y2) < 0 &&
+          side(w.x1, w.y1, w.x2, w.y2, move.x1, move.y1) * side(w.x1, w.y1, w.x2, w.y2, move.x2, move.y2) < 0) return true;
+      // even-odd test for the midpoint: walls to its right
+      if ((w.y1 > midY) !== (w.y2 > midY) && midX < w.x1 + (midY - w.y1) / (w.y2 - w.y1) * (w.x2 - w.x1)) inside = !inside;
+    }
+    return !inside;
+  }
+
   // --- Context-Aware Threshold Logic ---
 
   static _TYPE_GROUPS = {
@@ -9480,14 +9498,6 @@ class RetractionAnalyzer {
     // Step 2: Build retraction index lookup
     const retractionLineIndices = this._buildRetractionIndexMap(events);
 
-    // Build a map of deretraction events by lineIndex for blob detection
-    const deretractionLineIndices = new Set();
-    for (const evt of events) {
-      if (evt.type === 'deretract') {
-        deretractionLineIndices.add(evt.lineIndex);
-      }
-    }
-
     // Step 3: Build retraction event grid for density overlay (cellSize 2mm)
     const cellSize = 2;
     const retractionGrid = new Map(); // cellKey -> count
@@ -9520,6 +9530,7 @@ class RetractionAnalyzer {
       // Build coverage grid from previous layer for stringing suppression
       const prevLayerMoves = li > 0 ? layerMoves[layerNums[li - 1]] : null;
       const coverageGrid = this._buildCoverageGrid(prevLayerMoves, cellSize);
+      const outerWalls = moves.filter(m => m.extrude && /^(WALL-OUTER|OVERHANG)$/i.test(m.type || ''));
 
       for (let mi = 0; mi < moves.length; mi++) {
         const move = moves[mi];
@@ -9559,7 +9570,8 @@ class RetractionAnalyzer {
 
           // Check if retracted for this travel
           const travelRetracted = precedingExtrusionLineIndex >= 0 &&
-            this._hasRetractionBetween(retractionLineIndices, precedingExtrusionLineIndex, move.lineIndex);
+            // up to and including this line: a wipe retracts while it moves
+            this._hasRetractionBetween(retractionLineIndices, precedingExtrusionLineIndex, move.lineIndex + 1);
 
           // Context-aware threshold and risk multiplier
           const ctx = this._getRetractionThreshold(moves, mi, travelDist);
@@ -9577,7 +9589,8 @@ class RetractionAnalyzer {
           });
 
           // Missing retraction detection (context-aware)
-          if (!ctx.suppress && !overMaterial && travelDist > ctx.threshold && precedingExtrusionLineIndex >= 0 && !travelRetracted) {
+          if (!ctx.suppress && !overMaterial && travelDist > ctx.threshold && precedingExtrusionLineIndex >= 0 && !travelRetracted &&
+              this._travelShows(move, outerWalls)) {
             this._addFinding(ctx.severity, 'missing-retraction', layerNum, mi, move,
               'Missing retraction before travel move',
               `Travel of ${travelDist.toFixed(1)}mm without retraction on layer ${layerNum}. This may cause stringing.`,
@@ -9590,9 +9603,6 @@ class RetractionAnalyzer {
 
       // Excessive retraction detection: cluster spatially within 5mm radius
       this._detectExcessiveRetractions(layerRetractionPositions, layerNum, moves);
-
-      // Blob/zit prediction
-      this._detectBlobRisk(moves, layerNum, events, retractionLineIndices, deretractionLineIndices);
     }
   }
 
@@ -9663,59 +9673,6 @@ class RetractionAnalyzer {
         `${cluster.count} retractions clustered within 5mm radius at (${cluster.cx.toFixed(1)}, ${cluster.cy.toFixed(1)}) on layer ${layerNum}. This can cause filament grinding.`,
         'Reduce travel moves in this area or enable combing/avoid-crossing-perimeters in slicer.',
         { count: cluster.count, centerX: cluster.cx, centerY: cluster.cy });
-    }
-  }
-
-  /**
-   * Find deretraction events followed by outer/inner wall extrusion moves.
-   * Outer wall = warning, inner wall = info, non-wall = skip.
-   */
-  _detectBlobRisk(moves, layerNum, events, retractionLineIndices, deretractionLineIndices) {
-    for (let mi = 0; mi < moves.length; mi++) {
-      const move = moves[mi];
-
-      // Only interested in extrusion moves that follow a travel
-      if (!move.extrude) continue;
-
-      // Check if there was a deretraction before this move
-      // Look for deretraction between this move's lineIndex and preceding move
-      let precedingLineIndex = -1;
-      if (mi > 0) {
-        precedingLineIndex = moves[mi - 1].lineIndex;
-      }
-
-      if (precedingLineIndex < 0) continue;
-
-      // Check if any deretraction event occurred between the preceding move and this one
-      let hasDeretraction = false;
-      for (const dLineIdx of deretractionLineIndices) {
-        if (dLineIdx > precedingLineIndex && dLineIdx <= move.lineIndex) {
-          hasDeretraction = true;
-          break;
-        }
-      }
-
-      if (!hasDeretraction) continue;
-
-      // Check move type for wall classification
-      const typeUpper = (move.type || '').toUpperCase();
-      const isOuterWall = typeUpper.includes('WALL-OUTER') || typeUpper.includes('OUTER');
-      const isInnerWall = typeUpper.includes('WALL-INNER') || typeUpper.includes('INNER');
-
-      if (isOuterWall) {
-        this._addFinding('warning', 'blob-risk', layerNum, mi, move,
-          'Potential blob/zit on outer wall',
-          `Deretraction before outer wall extrusion at (${move.x1.toFixed(1)}, ${move.y1.toFixed(1)}) on layer ${layerNum}. This can cause a visible surface defect.`,
-          'Use "retract on layer change" and adjust extra restart distance. Consider using z-seam alignment.',
-          { wallType: 'outer' });
-      } else if (isInnerWall) {
-        this._addFinding('info', 'blob-risk', layerNum, mi, move,
-          'Potential blob on inner wall',
-          `Deretraction before inner wall extrusion at (${move.x1.toFixed(1)}, ${move.y1.toFixed(1)}) on layer ${layerNum}.`,
-          'Usually not visible, but consider adjusting extra restart distance if quality issues appear.',
-          { wallType: 'inner' });
-      }
-      // Non-wall types: skip (no finding)
     }
   }
 
@@ -11164,7 +11121,7 @@ const Diagnostics = {
         'retraction-issues',
         'Retraction',
         'warning',
-        `${findings.length} retraction issues found (potential blobs or ooze)`,
+        `${findings.length} retraction issues found (possible stringing or filament grinding)`,
         layers.slice(0, 10),
         { type: 'navigate', label: 'Show stringing risk overlay', fn: () => { selectLayer(layers[0]); setColorMode('stringing-risk'); } }
       );

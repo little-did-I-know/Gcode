@@ -213,7 +213,7 @@ export const Diagnostics = {
         'retraction-issues',
         'Retraction',
         'warning',
-        `${findings.length} retraction issues found (potential blobs or ooze)`,
+        `${findings.length} retraction issues found (possible stringing or filament grinding)`,
         layers.slice(0, 10),
         { type: 'navigate', label: 'Show stringing risk overlay', fn: () => { selectLayer(layers[0]); setColorMode('stringing-risk'); } }
       );

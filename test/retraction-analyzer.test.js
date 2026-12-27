@@ -215,73 +215,43 @@ describe('RetractionAnalyzer - Excessive Retractions', () => {
   });
 });
 
-describe('RetractionAnalyzer - Blob Prediction', () => {
-  it('detects blob risk on outer wall after deretraction', () => {
+describe('RetractionAnalyzer - only where a string would show', () => {
+  const move = (x1, y1, x2, y2, type, extrude, lineIndex) =>
+    ({ x1, y1, x2, y2, type, extrude, feedRate: 3000, eLength: extrude ? 1 : 0, lineIndex });
+  const square = (x, size) => [[x, 0, x + size, 0], [x + size, 0, x + size, size], [x + size, size, x, size], [x, size, x, 0]]
+    .map(c => move(...c, 'WALL-OUTER', true, 1));
+  const missing = (moves, lines = []) => {
     const a = new RetractionAnalyzer();
-    const lines = [
-      ';LAYER:0',
-      'G1 X10 Y0 E1 F3000',
-      'G1 E-1 F2400',
-      'G0 X30 Y0 F6000',
-      'G1 E1 F2400',
-      'G1 X40 Y0 E2 F3000',
-    ];
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 10, y2: 0, type: 'WALL-INNER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 },
-        { x1: 10, y1: 0, x2: 30, y2: 0, type: 'WALL-OUTER', extrude: false, feedRate: 6000, eLength: 0, lineIndex: 3 },
-        { x1: 30, y1: 0, x2: 40, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 5 },
-      ],
-    };
-    a.analyze(layerMoves, makeProfile({ _parsedLines: lines }));
-    const blobs = a.getFindings().filter(f => f.category === 'blob-risk');
-    assert.ok(blobs.length > 0, 'should detect blob risk');
-    assert.strictEqual(blobs[0].severity, 'warning');
+    a.analyze({ 0: moves }, makeProfile({ _parsedLines: lines.length ? lines : [';LAYER:0', 'G1 X1 Y1 E1', 'G0 X2 Y2', 'G1 X3 Y3 E2'] }));
+    return a.getFindings().filter(f => f.category === 'missing-retraction');
+  };
+  const travel = (from, to, walls) => [...walls,
+    move(from[0] - 1, from[1], ...from, 'FILL', true, 1), move(...from, ...to, 'FILL', false, 2), move(...to, to[0] + 1, to[1], 'FILL', true, 3)];
+
+  it('stays quiet for a long travel inside the outer walls', () => {
+    assert.deepStrictEqual(missing(travel([5, 5], [35, 35], square(0, 40))), []);
   });
 
-  it('detects blob risk on inner wall with info severity', () => {
-    const a = new RetractionAnalyzer();
-    const lines = [
-      ';LAYER:0',
-      'G1 X10 Y0 E1 F3000',
-      'G1 E-1 F2400',
-      'G0 X30 Y0 F6000',
-      'G1 E1 F2400',
-      'G1 X40 Y0 E2 F3000',
-    ];
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 10, y2: 0, type: 'WALL-OUTER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 },
-        { x1: 10, y1: 0, x2: 30, y2: 0, type: 'WALL-INNER', extrude: false, feedRate: 6000, eLength: 0, lineIndex: 3 },
-        { x1: 30, y1: 0, x2: 40, y2: 0, type: 'WALL-INNER', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 5 },
-      ],
-    };
-    a.analyze(layerMoves, makeProfile({ _parsedLines: lines }));
-    const blobs = a.getFindings().filter(f => f.category === 'blob-risk');
-    assert.ok(blobs.length > 0, 'should detect blob risk on inner wall');
-    assert.strictEqual(blobs[0].severity, 'info');
+  it('flags a travel that leaves the part', () => {
+    assert.strictEqual(missing(travel([20, 20], [60, 20], square(0, 40))).length, 1);
   });
 
-  it('no blob risk on non-wall moves', () => {
+  it('flags a travel across the gap between two parts', () => {
+    assert.strictEqual(missing(travel([20, 10], [50, 10], [...square(0, 20), ...square(50, 20)])).length, 1);
+  });
+
+  it('does not report the wipe that is itself the retraction', () => {
+    const lines = [';LAYER:0', 'G1 X10 Y0 E1', 'G1 X13 Y0 E-0.8', 'G1 X14 Y0 E2'];
+    const moves = [move(0, 0, 10, 0, 'WALL-OUTER', true, 1), move(10, 0, 13, 0, 'WALL-OUTER', false, 2), move(13, 0, 14, 0, 'WALL-OUTER', true, 3)];
+    assert.deepStrictEqual(missing(moves, lines), []);
+  });
+
+  it('raises nothing for an ordinary restart before a wall', () => {
     const a = new RetractionAnalyzer();
-    const lines = [
-      ';LAYER:0',
-      'G1 X10 Y0 E1 F3000',
-      'G1 E-1 F2400',
-      'G0 X30 Y0 F6000',
-      'G1 E1 F2400',
-      'G1 X40 Y0 E2 F3000',
-    ];
-    const layerMoves = {
-      0: [
-        { x1: 0, y1: 0, x2: 10, y2: 0, type: 'FILL', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 1 },
-        { x1: 10, y1: 0, x2: 30, y2: 0, type: 'FILL', extrude: false, feedRate: 6000, eLength: 0, lineIndex: 3 },
-        { x1: 30, y1: 0, x2: 40, y2: 0, type: 'FILL', extrude: true, feedRate: 3000, eLength: 1, lineIndex: 5 },
-      ],
-    };
-    a.analyze(layerMoves, makeProfile({ _parsedLines: lines }));
-    const blobs = a.getFindings().filter(f => f.category === 'blob-risk');
-    assert.strictEqual(blobs.length, 0);
+    const lines = [';LAYER:0', 'G1 X10 Y0 E1', 'G1 E-1', 'G0 X30 Y0', 'G1 E1', 'G1 X40 Y0 E2'];
+    a.analyze({ 0: [move(0, 0, 10, 0, 'WALL-OUTER', true, 1), move(10, 0, 30, 0, 'WALL-OUTER', false, 3), move(30, 0, 40, 0, 'WALL-OUTER', true, 5)] },
+      makeProfile({ _parsedLines: lines }));
+    assert.deepStrictEqual(a.getFindings(), []);
   });
 });
 
