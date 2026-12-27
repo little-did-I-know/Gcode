@@ -10,7 +10,10 @@ PORT = 8883
 USER = "bblp"
 
 _PRIVATE_KEYS = {"sn", "serial", "dev_id", "tag_uid", "tray_uuid", "ip", "mac", "url", "ssid",
-                 "access_code", "user_id"}
+                 "access_code", "user_id",
+                 # what was being printed
+                 "subtask_name", "gcode_file", "project_id", "profile_id", "task_id", "subtask_id",
+                 "design_id", "model_id", "job_id"}
 
 
 class CertificateChanged(Exception):

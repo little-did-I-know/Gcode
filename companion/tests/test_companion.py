@@ -142,6 +142,14 @@ class StatusTest(unittest.TestCase):
             self.assertNotIn(secret, text)
         self.assertEqual(printer.redact(report, [])["print"]["layer_num"], 3)
 
+    def test_redaction_removes_what_was_being_printed(self):
+        report = {"print": {"subtask_name": "Gift for Sam", "gcode_file": "/data/Gift for Sam.gcode",
+                            "project_id": "111", "profile_id": "222", "task_id": "333",
+                            "subtask_id": "444", "design_id": "555", "model_id": "666", "job_id": "777"}}
+        text = json.dumps(printer.redact(report, []))
+        for private in ("Sam", "111", "222", "333", "444", "555", "666", "777"):
+            self.assertNotIn(private, text)
+
 
 class PinTest(unittest.TestCase):
     def setUp(self):

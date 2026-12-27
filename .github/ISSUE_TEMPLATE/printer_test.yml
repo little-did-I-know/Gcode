@@ -1,0 +1,38 @@
+name: Printer test report
+description: Results from the experimental printer test (companion/probe.py)
+labels: ["printer-test"]
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for testing. **This issue is public. Never include your access code.**
+
+  - type: input
+    id: printer
+    attributes:
+      label: Printer and firmware version
+      placeholder: H2C, firmware 01.02.03.04
+    validations:
+      required: true
+
+  - type: textarea
+    id: output
+    attributes:
+      label: What did the test show?
+      description: Copy a few lines from the screen, or the error message.
+    validations:
+      required: true
+
+  - type: textarea
+    id: match
+    attributes:
+      label: Did it match the printer's screen?
+      description: Layer, temperatures, fan speed and time left.
+    validations:
+      required: true
+
+  - type: textarea
+    id: reports
+    attributes:
+      label: Saved reports (optional)
+      description: Read the file first and remove anything you do not want to share. Attach reports.jsonl as a .txt file.
