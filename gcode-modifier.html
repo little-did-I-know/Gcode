@@ -115,7 +115,7 @@ main { display: flex; flex: 1; overflow: hidden; }
 
 /* CENTER PANEL — PREVIEW */
 .panel-center { flex: 1; display: flex; flex-direction: column; overflow: hidden; }
-.preview-toolbar { display: flex; align-items: center; gap: 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
+.preview-toolbar { display: flex; flex-wrap: wrap; white-space: nowrap; align-items: center; gap: 8px 12px; padding: 8px 16px; border-bottom: 1px solid var(--border); font-size: 12px; color: var(--text-dim); }
 .preview-toolbar .jump-input { width: 70px; padding: 4px 8px; background: var(--surface2); border: 1px solid var(--border); border-radius: 4px; color: var(--text); text-align: center; }
 #gcodePreview { flex: 1; overflow: auto; padding: 0; font-family: var(--mono); font-size: 13px; line-height: 1.7; }
 .code-table { width: 100%; border-collapse: collapse; }
@@ -351,7 +351,7 @@ main { display: flex; flex: 1; overflow: hidden; }
 .cross-section-controls button { padding: 2px 10px; font-size: 11px; border-radius: 4px; border: 1px solid var(--border); background: var(--bg-panel); color: var(--text); cursor: pointer; }
 .cross-section-controls button:hover { background: var(--accent); color: #fff; }
 #crossSectionToggle.active { background: var(--accent); color: #fff; }
-.render-toggle { position: absolute; top: 12px; left: 50%; transform: translateX(-50%); z-index: 5; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
+.render-toggle { pointer-events: auto; box-shadow: 0 2px 8px rgba(0,0,0,.25); }
 .render-toggle.hidden { display: none; }
 .realistic-status { position: absolute; top: 52px; left: 50%; transform: translateX(-50%); padding: 4px 10px; border-radius: 4px; background: var(--surface2); color: var(--text); font-size: 12px; pointer-events: none; }
 .filament-picker { position: absolute; top: 48px; right: 12px; width: 240px; max-height: 60%; overflow-y: auto; padding: 8px; border-radius: 6px; background: var(--surface2); color: var(--text); font-size: 12px; z-index: 5; }
@@ -368,7 +368,8 @@ main { display: flex; flex: 1; overflow: hidden; }
 .view-toggle button { padding: 4px 12px; border: none; background: none; color: var(--text-dim); border-radius: 4px; font-size: 12px; font-weight: 600; transition: all .15s; }
 .view-toggle button.active { background: var(--accent-dim); color: var(--accent); }
 .view-toggle button:hover:not(.active) { color: var(--text); }
-.viewer-overlay { position: absolute; top: 12px; left: 12px; right: 12px; pointer-events: none; }
+/* layer label and view switch share a row, and wrap instead of overlapping; the right gap is the issues badge */
+.viewer-top { position: absolute; top: 12px; left: 12px; right: 120px; z-index: 5; display: flex; flex-wrap: wrap; align-items: flex-start; gap: 8px; pointer-events: none; }
 .viewer-info { display: inline-block; padding: 6px 12px; background: rgba(0,0,0,.8); border-radius: 6px; font-size: 14px; color: #fff; font-family: var(--mono); letter-spacing: .02em; }
 .viewer-mod-banner { margin-top: 8px; padding: 6px 12px; border-radius: 6px; font-size: 12px; font-weight: 600; pointer-events: none; }
 .viewer-mod-banner.pause { background: rgba(250,204,21,.2); color: var(--yellow); border: 1px solid rgba(250,204,21,.3); }
@@ -1308,10 +1309,6 @@ main { display: flex; flex: 1; overflow: hidden; }
       <div class="viewer-wrap" id="viewerWrap">
         <div class="viewer-canvas-area">
         <canvas id="viewerCanvas"></canvas>
-        <div class="view-toggle render-toggle" id="realisticControls">
-          <button class="active" id="renderToolpathBtn" onclick="toggleRealistic(false)" title="Toolpaths colored by motion type">Toolpath</button>
-          <button id="realisticToggle" onclick="toggleRealistic(true)" title="The print as solid strands in filament color">Realistic</button>
-        </div>
         <div id="insightsBadge" class="insights-badge" style="display:none;" onclick="toggleInsightsPanel()" data-tooltip="Contextual suggestions and diagnostic findings">
           <span id="insightsCount">0</span> issues
         </div>
@@ -1339,7 +1336,13 @@ main { display: flex; flex: 1; overflow: hidden; }
           <input type="file" id="compareFileInput" accept=".gcode,.gco,.g" style="display:none;">
           <div id="compareDiffStats" class="compare-diff-stats"></div>
         </div>
-        <div class="viewer-overlay" id="viewerOverlay"></div>
+        <div class="viewer-top">
+          <div class="viewer-overlay" id="viewerOverlay"></div>
+          <div class="view-toggle render-toggle" id="realisticControls">
+            <button class="active" id="renderToolpathBtn" onclick="toggleRealistic(false)" title="Toolpaths colored by motion type">Toolpath</button>
+            <button id="realisticToggle" onclick="toggleRealistic(true)" title="The print as solid strands in filament color">Realistic</button>
+          </div>
+        </div>
         <div class="edit-mode-banner" id="editModeBanner">Edit Mode — Experimental</div>
         <div id="warpControls" class="warp-controls hidden">
           <label>Deformation: <span id="deformLabel">0x</span></label>
