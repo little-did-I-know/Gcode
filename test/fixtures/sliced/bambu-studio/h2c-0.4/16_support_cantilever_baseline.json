@@ -1,0 +1,39 @@
+{
+  "model_file": "models/16_support_cantilever.step",
+  "model_sha256": "573e7ae21379027dbb8ed9b5160467b8a9aab5c9bead8c8c88884076a71b9cba",
+  "variant": "baseline",
+  "slicer": {
+    "name": "Bambu Studio",
+    "version": "02.07.01.57",
+    "printer_preset": "Bambu Lab H2C 0.4 nozzle",
+    "firmware": "",
+    "nozzle_diameter_mm": 0.4,
+    "filament_presets": [
+      "Bambu PLA Basic @BBL H2C"
+    ],
+    "process_preset": "0.20mm Standard @BBL H2C",
+    "settings_overrides": {
+      "wall_loops": 2,
+      "top_shell_layers": 3,
+      "bottom_shell_layers": 3,
+      "sparse_infill_density": "15%",
+      "sparse_infill_pattern": "zig-zag",
+      "brim_type": "no_brim",
+      "enable_support": 0,
+      "curr_bed_type": "Textured PEI Plate"
+    }
+  },
+  "output": {
+    "gcode_file": "16_support_cantilever_baseline.gcode",
+    "sha256": "8daa2ef9a2062cf80b7e418fe2b2e3e351dba37b89b49a26c40966d8d3ecc661",
+    "project_file": "",
+    "observed_object_layer_count": 85,
+    "observed_tool_ids": [],
+    "notes": "Sliced from the command line via an STL export of the STEP (the CLI does not read STEP). Not printed."
+  },
+  "regression": {
+    "application_commit": "44663e3",
+    "checks": [],
+    "result": "not_run"
+  }
+}

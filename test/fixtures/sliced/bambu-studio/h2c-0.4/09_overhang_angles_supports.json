@@ -1,0 +1,39 @@
+{
+  "model_file": "models/09_overhang_angles.step",
+  "model_sha256": "c2e96cb292ef189c781475bca6479dd384f246a51e6518fba90fd978fb2f6ed1",
+  "variant": "supports",
+  "slicer": {
+    "name": "Bambu Studio",
+    "version": "02.07.01.57",
+    "printer_preset": "Bambu Lab H2C 0.4 nozzle",
+    "firmware": "",
+    "nozzle_diameter_mm": 0.4,
+    "filament_presets": [
+      "Bambu PLA Basic @BBL H2C"
+    ],
+    "process_preset": "0.20mm Standard @BBL H2C",
+    "settings_overrides": {
+      "wall_loops": 2,
+      "top_shell_layers": 3,
+      "bottom_shell_layers": 3,
+      "sparse_infill_density": "15%",
+      "sparse_infill_pattern": "zig-zag",
+      "brim_type": "no_brim",
+      "enable_support": 1,
+      "curr_bed_type": "Textured PEI Plate"
+    }
+  },
+  "output": {
+    "gcode_file": "09_overhang_angles_supports.gcode",
+    "sha256": "ab670f21ca4f9ca38f1b6344b52f33b88e9b55655e8c1973a9c6d60ff6dd7a4f",
+    "project_file": "",
+    "observed_object_layer_count": 60,
+    "observed_tool_ids": [],
+    "notes": "Sliced from the command line via an STL export of the STEP (the CLI does not read STEP). Not printed."
+  },
+  "regression": {
+    "application_commit": "44663e3",
+    "checks": [],
+    "result": "not_run"
+  }
+}

@@ -1,0 +1,39 @@
+{
+  "model_file": "models/13_warp_plate.step",
+  "model_sha256": "8f4c38eb26b39361e172e908a4d0d2417c835e19be7d319d81ce8897c2f60051",
+  "variant": "baseline",
+  "slicer": {
+    "name": "Bambu Studio",
+    "version": "02.07.01.57",
+    "printer_preset": "Bambu Lab H2C 0.4 nozzle",
+    "firmware": "",
+    "nozzle_diameter_mm": 0.4,
+    "filament_presets": [
+      "Bambu PLA Basic @BBL H2C"
+    ],
+    "process_preset": "0.20mm Standard @BBL H2C",
+    "settings_overrides": {
+      "wall_loops": 2,
+      "top_shell_layers": 3,
+      "bottom_shell_layers": 3,
+      "sparse_infill_density": "15%",
+      "sparse_infill_pattern": "zig-zag",
+      "brim_type": "no_brim",
+      "enable_support": 0,
+      "curr_bed_type": "Textured PEI Plate"
+    }
+  },
+  "output": {
+    "gcode_file": "13_warp_plate_baseline.gcode",
+    "sha256": "f5595ad40fd8c2d1b467cbedbaf7143ebd9a62f3a3246523d563c9426254a6c3",
+    "project_file": "",
+    "observed_object_layer_count": 12,
+    "observed_tool_ids": [],
+    "notes": "Sliced from the command line via an STL export of the STEP (the CLI does not read STEP). Not printed."
+  },
+  "regression": {
+    "application_commit": "44663e3",
+    "checks": [],
+    "result": "not_run"
+  }
+}

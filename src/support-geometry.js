@@ -3,6 +3,8 @@
 const TOUCHING_MM = 0.01;
 // A strand still overlapping the one below is leaning on it (an overhang), not bridging
 const BRIDGE_OVERLAP = 0.95;
+// A strand in air holds only its own straight line; further off it than this, it is not bridging
+const BRIDGE_BOW_MM = 1;
 const cellKey = (gx, gy) => gx * 100003 + gy;
 
 export function buildSegmentIndex(moves, times, cellMm = 2) {
@@ -53,14 +55,14 @@ function sampleCount(move, width, stepMm) {
   return { count: Math.max(1, Math.ceil(length / Math.min(stepMm, width * 0.8))) };
 }
 
-// Unsupported runs that have support at both ends, carried across touching extrusions.
+// Unsupported runs that go straight from one support to another, across touching extrusions.
 // The span is how far the run reaches from its anchor, so a zigzag is not summed end to end.
 // `isHeld(x, y)` marks points held by something other than the layer below.
 export function bridgeSpans(moves, index, width, stepMm = 0.5, isHeld = null) {
   const spans = [];
   let previous = null;       // last extrusion of the current chain
   let anchor = null;         // last supported sample
-  let gap = false;
+  let gap = [];              // unsupported samples since the anchor
   let reach = 0;             // farthest the current gap has got from the anchor
 
   for (let i = 0; i < moves.length; i++) {
@@ -68,7 +70,7 @@ export function bridgeSpans(moves, index, width, stepMm = 0.5, isHeld = null) {
     if (!m.extrude) { previous = null; continue; }
     if (!previous || Math.hypot(m.x1 - previous.x2, m.y1 - previous.y2) > TOUCHING_MM) {
       anchor = null;
-      gap = false;
+      gap = [];
     }
     const { count } = sampleCount(m, width, stepMm);
     for (let s = 0; s <= count; s++) {
@@ -78,12 +80,18 @@ export function bridgeSpans(moves, index, width, stepMm = 0.5, isHeld = null) {
       const supported = (hit && hit.distance < width * BRIDGE_OVERLAP) || (isHeld !== null && isHeld(x, y));
       const away = anchor ? Math.hypot(x - anchor.x, y - anchor.y) : 0;
       if (supported) {
-        if (gap && anchor) spans.push({ start: anchor.move, end: i, spanMm: Math.max(reach, away) });
-        gap = false;
+        if (gap.length && anchor) {
+          // a loop out from a ledge and back is held at both ends too, but sags
+          const chord = { x1: anchor.x, y1: anchor.y, x2: x, y2: y };
+          if (gap.every(p => distanceToSegment(p.x, p.y, chord) <= BRIDGE_BOW_MM)) {
+            spans.push({ start: anchor.move, end: i, spanMm: Math.max(reach, away) });
+          }
+        }
+        gap = [];
         reach = 0;
         anchor = { x, y, move: i };
       } else {
-        gap = true;
+        gap.push({ x, y });
         reach = Math.max(reach, away);
       }
     }

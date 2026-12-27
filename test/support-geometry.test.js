@@ -62,3 +62,21 @@ describe('support geometry - span is the gap, not the path', () => {
     assert.deepStrictEqual(bridgeSpans([line(0, 0, 34, 0)], towers, 0.42, 0.5, () => true), []);
   });
 });
+
+describe('support geometry - a bridge runs from one anchor to the other', () => {
+  const ledge = index([line(0, -5, 0, 17)]);
+
+  it('rejects a loop that goes out into air and returns to the same side', () => {
+    const loop = [line(0, 0, 22, 0), line(22, 0, 22, 12), line(22, 12, 0, 12)];
+    assert.deepStrictEqual(bridgeSpans(loop, ledge, 0.42), []);
+  });
+
+  it('rejects a narrow prong that goes out and straight back', () => {
+    const prong = [line(0, 0, 22, 0), line(22, 0, 22, 0.8), line(22, 0.8, 0, 0.8)];
+    assert.deepStrictEqual(bridgeSpans(prong, ledge, 0.42), []);
+  });
+
+  it('keeps a span that bows only slightly', () => {
+    assert.strictEqual(bridgeSpans([line(0, 0, 17, 0.6), line(17, 0.6, 34, 0)], towers, 0.42).length, 1);
+  });
+});

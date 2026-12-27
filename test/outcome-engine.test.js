@@ -169,3 +169,29 @@ describe('OutcomeEngine over slicer supports', () => {
     assert.strictEqual(of(run(layers('BRIDGE'), profileFor(far)), 'bridge').length, 1);
   });
 });
+
+describe('OutcomeEngine - support-only layers', () => {
+  // part layers at 0.2, 0.4, 0.6 with support printed alone between them
+  const withSupportLayers = shift => ({
+    layers: {
+      0: [move(0, 0, 20, 0)],
+      1: [move(30, 0, 40, 0, 'SUPPORT')],
+      2: [move(0, shift, 20, shift)],
+      3: [move(30, 0, 40, 0, 'SUPPORT')],
+      4: [move(0, 2 * shift, 20, 2 * shift)],
+    },
+    profile: profileFor({ _layers: [0.2, 0.3, 0.4, 0.5, 0.6].map((zHeight, number) => ({ number, zHeight })) }),
+  });
+
+  it('compares a part layer with the part layer under it', () => {
+    const { layers, profile } = withSupportLayers(0);
+    assert.deepStrictEqual(of(run(layers, profile), 'overhang'), []);
+  });
+
+  it('still merges an overhang that continues past them', () => {
+    const { layers, profile } = withSupportLayers(0.35);
+    const found = of(run(layers, profile), 'overhang');
+    assert.strictEqual(found.length, 1);
+    assert.strictEqual(found[0].location.layer, 2);
+  });
+});

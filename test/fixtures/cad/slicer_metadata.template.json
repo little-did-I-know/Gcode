@@ -1,0 +1,28 @@
+{
+  "model_file": "",
+  "model_sha256": "",
+  "variant": "baseline",
+  "slicer": {
+    "name": "",
+    "version": "",
+    "printer_preset": "",
+    "firmware": "",
+    "nozzle_diameter_mm": 0.4,
+    "filament_presets": [],
+    "process_preset": "",
+    "settings_overrides": {}
+  },
+  "output": {
+    "gcode_file": "",
+    "sha256": "",
+    "project_file": "",
+    "observed_object_layer_count": null,
+    "observed_tool_ids": [],
+    "notes": ""
+  },
+  "regression": {
+    "application_commit": "",
+    "checks": [],
+    "result": "not_run"
+  }
+}

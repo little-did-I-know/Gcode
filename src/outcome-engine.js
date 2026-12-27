@@ -104,6 +104,7 @@ export class OutcomeEngine {
     const worst = [];      // one entry per category per layer
     let clock = 0, z = 0, below = null, pending = 0, supports = [];
     let objectFirst = layerNums[0];
+    let skipped = 0;       // layers holding none of the part
     const lift = () => this._checkLifting(run, layerMoves, objectFirst, z, zByNumber.get(objectFirst) || OUTCOME_DEFAULT_HEIGHT, worst);
 
     for (let li = 0; li < layerNums.length; li++) {
@@ -119,7 +120,6 @@ export class OutcomeEngine {
       }
       const layerZ = given > z ? given : z + OUTCOME_DEFAULT_HEIGHT;
       const height = layerZ - z <= 1 ? layerZ - z : OUTCOME_DEFAULT_HEIGHT;
-      z = layerZ;
 
       const times = new Float64Array(moves.length);
       for (let i = 0; i < moves.length; i++) {
@@ -128,11 +128,21 @@ export class OutcomeEngine {
         times[i] = clock;
       }
 
+      // Slicers print some support (and prime tower) on layers of its own, between the
+      // part's layers. Those hold the part up but are not the layer under it.
+      const holding = moves.filter(m => m.extrude && /SUPPORT/i.test(m.type || ''));
+      const extruding = moves.filter(m => m.extrude);
+      if (extruding.length && extruding.every(m => OUTCOME_NOT_JUDGED.test(m.type || ''))) {
+        if (holding.length) supports.push({ z: layerZ, moves: holding });
+        skipped++;
+        continue;
+      }
+      z = layerZ;
+
       supports = supports.filter(s => s.z >= z - height - OUTCOME_SUPPORT_GAP_MM - 1e-6);
       const isHeld = this._heldBy(supports);
-      if (below) yield* this._checkLayer(run, { layerNum, moves, times, below, z, height, isHeld, progress: li / layerNums.length, share: 1 / layerNums.length }, worst);
+      if (below) yield* this._checkLayer(run, { layerNum, order: layerNum - skipped, moves, times, below, z, height, isHeld, progress: li / layerNums.length, share: 1 / layerNums.length }, worst);
       below = { index: buildSegmentIndex(moves, times, OUTCOME_CELL_MM), z };
-      const holding = moves.filter(m => m.extrude && /SUPPORT/i.test(m.type || ''));
       if (holding.length) supports.push({ z, moves: holding });
       pending += moves.length;
       if (pending >= OUTCOME_MOVES_PER_YIELD) {
@@ -370,7 +380,7 @@ export class OutcomeEngine {
     const m = layer.moves[moveIndex];
     return {
       category, verdict, score, title, description, metadata,
-      first: layer.layerNum, last: layer.layerNum,
+      first: layer.layerNum, last: layer.layerNum, order: layer.order ?? layer.layerNum,
       lineStart: m.lineIndex, lineEnd: m.lineIndex,
       xyz: { x: (m.x1 + m.x2) / 2, y: (m.y1 + m.y2) / 2, z: layer.z },
     };
@@ -383,8 +393,9 @@ export class OutcomeEngine {
     for (const entry of worst) {
       const key = entry.category + entry.verdict;
       const run = open.get(key);
-      if (run && entry.first === run.last + 1) {
+      if (run && entry.order === run.order + 1) {
         run.last = entry.first;
+        run.order = entry.order;
         run.lineEnd = entry.lineEnd;
         if (entry.score > run.score) {
           Object.assign(run, { score: entry.score, title: entry.title, description: entry.description, metadata: entry.metadata, xyz: entry.xyz });

@@ -1,0 +1,17 @@
+PASS 01_baseline_cube.step: 1 solid(s), [20.0, 20.0, 10.0] mm, 4000.0 mm³
+PASS 02_step_tower.step: 1 solid(s), [28.0, 24.0, 16.0] mm, 6000.0 mm³
+PASS 03_arc_annulus.step: 1 solid(s), [30.0, 30.0, 8.0] mm, 4423.362456 mm³
+PASS 04_through_holes.step: 1 solid(s), [58.0, 24.0, 10.0] mm, 12019.336445 mm³
+PASS 05_blind_and_capped_holes.step: 1 solid(s), [52.0, 24.0, 12.0] mm, 13621.973566 mm³
+PASS 06_variable_thin_walls.step: 1 solid(s), [36.0, 26.0, 10.0] mm, 2258.4 mm³
+PASS 07_retraction_islands.step: 3 solid(s), [48.0, 26.0, 18.0] mm, 1526.81403 mm³
+PASS 08_bridge_spans.step: 3 solid(s), [32.0, 32.0, 9.0] mm, 2496.0 mm³
+PASS 09_overhang_angles.step: 3 solid(s), [28.78461, 32.0, 12.0] mm, 4210.21502 mm³
+PASS 10_sloped_roof.step: 1 solid(s), [40.0, 20.0, 16.0] mm, 8000.0 mm³
+PASS 11_asymmetric_edit_key.step: 1 solid(s), [36.0, 28.0, 8.0] mm, 4661.805329 mm³
+PASS 12_multifilament_parts.step: 3 solid(s), [48.0, 14.0, 16.0] mm, 5207.25648 mm³
+PASS 13_warp_plate.step: 1 solid(s), [85.0, 45.0, 2.4] mm, 9044.283197 mm³
+PASS 14_vase_frustum.step: 1 solid(s), [34.0, 34.0, 24.0] mm, 16009.556163 mm³
+PASS 15_many_objects.step: 36 solid(s), [49.0, 49.0, 4.0] mm, 2304.0 mm³
+PASS 16_support_cantilever.step: 1 solid(s), [30.0, 12.0, 17.0] mm, 2424.0 mm³
+Validated 16 fixtures.
