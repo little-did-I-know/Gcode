@@ -16,7 +16,7 @@ const Onboarding = {
     {
       target: '#viewCodeBtn',
       title: 'Switch Views',
-      text: 'Toggle between the code editor and 3D visual preview with Space. Press W for warp prediction view.'
+      text: 'Toggle between the code editor and 3D visual preview with Space. After running analysis, press W for the warp view.'
     },
     {
       target: '.tabs',
@@ -26,7 +26,7 @@ const Onboarding = {
     {
       target: '[data-tab="analysis"]',
       title: 'Analysis & Diagnostics',
-      text: 'Run diagnostics to detect cooling issues, overhangs, retraction problems, and more. Results appear as heatmap overlays.'
+      text: 'Check whether the file will print as sliced: bridges, overhangs, layer bonding and lifting, plus motion, structure, retraction and flow checks. Results are estimates.'
     },
     {
       target: '.preview-toolbar',
