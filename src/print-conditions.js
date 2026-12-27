@@ -1,15 +1,31 @@
 // Temperatures and part-cooling fan in effect over a print, as change events by line.
 
-export function scanConditions(lines) {
-  const events = [];
-  const temps = []; // nozzle target per hotend
-  const maps = {};  // Bambu headers: filament slot -> extruder -> the T number M104 uses
-  let active = 0;
-  const hotendOf = slot => {
+const MAP_HEADER = /^;\s*(filament_map|physical_extruder_map)\s*=\s*([\d,\s]+)$/;
+
+// Bambu headers: filament slot -> extruder -> the T number M104 uses
+function hotendFrom(maps) {
+  return slot => {
     const extruder = maps.filament_map?.[slot];
     if (extruder === undefined) return slot; // elsewhere a tool is its own hotend
     return maps.physical_extruder_map?.[extruder - 1] ?? extruder - 1;
   };
+}
+
+export function hotendMapper(lines) {
+  const maps = {};
+  for (const line of lines) {
+    const m = line.charCodeAt(0) === 59 && line.match(MAP_HEADER);
+    if (m) maps[m[1]] = m[2].split(',').map(Number);
+  }
+  return hotendFrom(maps);
+}
+
+export function scanConditions(lines) {
+  const events = [];
+  const temps = []; // nozzle target per hotend
+  const maps = {};
+  let active = 0;
+  const hotendOf = hotendFrom(maps);
   let state = { nozzle: null, bed: null, chamber: null, fan: 0 };
   const apply = (key, value, i) => {
     if (state[key] === value) return;
@@ -21,7 +37,7 @@ export function scanConditions(lines) {
     // Bambu indents much of its start G-code
     const line = first === 32 || first === 9 ? lines[i].trimStart() : lines[i];
     if (line.charCodeAt(0) === 59) { // ';'
-      const m = line.match(/^;\s*(filament_map|physical_extruder_map)\s*=\s*([\d,\s]+)$/);
+      const m = line.match(MAP_HEADER);
       if (m) maps[m[1]] = m[2].split(',').map(Number);
       continue;
     }

@@ -1203,8 +1203,8 @@ async function loadFileFromReader(e, file, isBgcode) {
 
 // ===== LAYER LIST =====
 function getModdedLayers() {
-  const moddedLayers = new Set(modifier.modifications.filter(m => m.layer !== Infinity && m.layer !== 'end' && m.type !== 'zoffset').map(m => m.layer));
-  for (const mod of modifier.modifications.filter(m => m.type === 'zoffset')) {
+  const moddedLayers = new Set(modifier.modifications.filter(m => m.layer !== Infinity && m.layer !== 'end' && m.type !== 'zoffset' && m.type !== 'tweak').map(m => m.layer));
+  for (const mod of modifier.modifications.filter(m => m.type === 'zoffset' || (m.type === 'tweak' && m.enabled))) {
     for (const layer of parser.layers) {
       if (layer.number >= mod.layer && (mod.endLayer == null || layer.number <= mod.endLayer)) {
         moddedLayers.add(layer.number);
@@ -1799,6 +1799,7 @@ function renderSectionLines(section, sectionIdx) {
 function renderModificationsForLayer(layerNum) {
   const mods = modifier.modifications.filter(m => {
     if (m.type === 'pause' && m.lineNumber != null) return false; // shown inline
+    if (m.type === 'tweak') return false; // rewrites commands rather than inserting a block
     if (m.type === 'zoffset') return layerNum >= m.layer && (m.endLayer == null || layerNum <= m.endLayer);
     return m.layer === layerNum;
   });
@@ -2368,6 +2369,9 @@ async function switchTab(tabName) {
   if (tabName === 'pa-tuner') {
     renderPaTuner();
   }
+  if (tabName === 'tweaks') {
+    renderTweakForm();
+  }
 }
 
 // ===== REFERENCE TAB =====
@@ -2693,13 +2697,66 @@ function updateFanSummary() {
     return;
   }
 
-  const totalLayers = parser.layers.length;
-  const commands = fanProfileEngine.generateGcode(totalLayers);
-  let cmdCount = 0;
-  for (const entry of commands) {
-    cmdCount += entry.gcode.split('\n').length;
+  const ranges = fanProfileEngine.partFanRanges(parser.layers.length);
+  el.textContent = ranges.length + ' part fan range' + (ranges.length !== 1 ? 's' : '') + ' will be applied';
+}
+
+// ===== TWEAKS =====
+function tweakText(mod) {
+  const range = mod.endLayer != null ? `L${mod.layer}–${mod.endLayer}` : `L${mod.layer}+`;
+  const what = mod.setting === 'fan' ? `part fan ${mod.value}%` : `nozzle ${mod.value} °C`;
+  const filament = mod.filament != null ? ` (filament ${mod.filament + 1})` : '';
+  return `${range}: ${what}${filament}${mod.enabled ? '' : ' – off'}`;
+}
+
+function renderTweakForm() {
+  const setting = document.getElementById('tweakSetting').value;
+  document.getElementById('tweakValueLabel').textContent = setting === 'fan' ? 'Speed (%)' : 'Temperature (°C)';
+  const used = [...new Set((parser.lines || []).map(l => l.match(/^T(\d+)(?=\s|;|$)/)?.[1])
+    .filter(t => t !== undefined && Number(t) < 32).map(Number))].sort((a, b) => a - b);
+  const select = document.getElementById('tweakFilament');
+  const previous = select.value;
+  select.innerHTML = used.map(t => `<option value="${t}">Filament ${t + 1}</option>`).join('');
+  if (used.includes(Number(previous))) select.value = previous;
+  document.getElementById('tweakFilamentGroup').style.display = setting === 'nozzle' && used.length > 1 ? '' : 'none';
+}
+
+function addTweakFromForm() {
+  if (!parser || !parser.layers || parser.layers.length === 0) {
+    showToast('Load a file first', 'error');
+    return;
   }
-  el.textContent = cmdCount + ' fan command' + (cmdCount !== 1 ? 's' : '') + ' will be inserted across ' + commands.length + ' layer' + (commands.length !== 1 ? 's' : '');
+  renderTweakForm();
+  const field = id => document.getElementById(id).value.trim();
+  if (field('tweakFrom') === '' || field('tweakValue') === '') {
+    showToast('Enter the first layer and the new value', 'warning');
+    return;
+  }
+  const setting = field('tweakSetting');
+  const multi = document.getElementById('tweakFilamentGroup').style.display !== 'none';
+  const mod = modifier.addTweak({
+    setting,
+    from: Number(field('tweakFrom')),
+    to: field('tweakTo') === '' ? null : Number(field('tweakTo')),
+    value: Number(field('tweakValue')),
+    filament: multi ? Number(field('tweakFilament')) : null,
+  });
+  // Ask about this change alone, so the message is about what was just typed
+  const trial = new GcodeModifier();
+  trial.modifications = [mod];
+  const problems = trial.tweakProblems(parser.lines, parser);
+  if (problems.length) {
+    modifier.remove(mod.id);
+    showToast(problems[0], 'error');
+    return;
+  }
+  refreshAfterMod();
+  showToast('Added ' + tweakText(mod), 'success');
+}
+
+function toggleTweak(modId) {
+  modifier.toggleTweak(modId);
+  refreshAfterMod();
 }
 
 function applyFanProfile() {
@@ -2709,24 +2766,32 @@ function applyFanProfile() {
   }
 
   const totalLayers = parser.layers.length;
-  // Compile with moves if available for feature-type rules
-  const hasFeatureRules = fanProfileEngine._rules.some(r => r.type === 'feature-type');
-  if (hasFeatureRules && parser.layerMoves) {
-    fanProfileEngine.compileWithMoves(totalLayers, parser.layerMoves);
-  } else {
-    fanProfileEngine.compile(totalLayers);
-  }
+  const ranges = fanProfileEngine.partFanRanges(totalLayers);
 
-  const commands = fanProfileEngine.generateGcode(totalLayers);
-  let cmdCount = 0;
-  for (const entry of commands) {
-    const lines = entry.gcode.split('\n');
-    cmdCount += lines.length;
-    modifier.addCustom(entry.layer, entry.gcode);
+  // Part fan rules become tweaks, which the slicer's own commands cannot override
+  modifier.modifications = modifier.modifications.filter(m => m.source !== 'fan-profile');
+  for (const range of ranges) {
+    const to = range.to >= totalLayers - 1 ? null : range.to;
+    const mod = modifier.addTweak({ setting: 'fan', from: range.from, to, value: Math.round(range.value) });
+    mod.source = 'fan-profile';
+  }
+  // Listed first, so that changes made by hand win where they overlap
+  const fromRules = m => m.source === 'fan-profile';
+  modifier.modifications = [...modifier.modifications.filter(fromRules), ...modifier.modifications.filter(m => !fromRules(m))];
+
+  // Auxiliary and chamber fans are still inserted at the layer where they change
+  const compiled = fanProfileEngine.compile(totalLayers);
+  const other = [1, 2].filter(ch => Object.values(compiled).some(speeds => speeds[ch] > 0));
+  for (const entry of fanProfileEngine.generateGcode(totalLayers)) {
+    const gcode = entry.gcode.split('\n').filter(line => other.some(ch => line.includes(` P${ch} `))).join('\n');
+    if (!gcode) continue;
+    modifier.addCustom(entry.layer, gcode).source = 'fan-profile';
   }
 
   refreshAfterMod();
-  showToast('Applied ' + cmdCount + ' fan command' + (cmdCount !== 1 ? 's' : ''), 'success');
+  const skipped = fanProfileEngine._rules.some(r => r.type === 'feature-type');
+  showToast(`Applied ${ranges.length} part fan range${ranges.length !== 1 ? 's' : ''}`
+    + (skipped ? '. Feature rules only affect the preview' : ''), skipped ? 'warning' : 'success');
 }
 
 function resetFanProfile() {
@@ -3282,6 +3347,9 @@ function renderModsList() {
       case 'recovery':
         desc = `Resume from layer ${mod.resumeLayer}`;
         break;
+      case 'tweak':
+        desc = tweakText(mod);
+        break;
     }
 
     html += `<div class="mod-item" data-id="${mod.id}" draggable="true"
@@ -3292,6 +3360,7 @@ function renderModsList() {
       <span class="mod-badge ${badge}">${badge}</span>
       <span class="mod-desc" title="${desc}">${desc}</span>
       <div class="mod-actions">
+        ${mod.type === 'tweak' ? `<button class="mod-action" onclick="toggleTweak('${mod.id}')" title="Switch this change on or off">${mod.enabled ? 'On' : 'Off'}</button>` : ''}
         <button class="mod-action delete" onclick="modifier.remove('${mod.id}');refreshAfterMod()" title="Delete">&times;</button>
       </div>
     </div>`;
@@ -3531,7 +3600,8 @@ function updateViewerOverlay(layerNum) {
 
   // Show modification banners
   const mods = modifier.modifications.filter(m => {
-    if (m.type === 'zoffset') return layerNum >= m.layer && (m.endLayer == null || layerNum <= m.endLayer);
+    if (m.type === 'tweak' && !m.enabled) return false;
+    if (m.type === 'zoffset' || m.type === 'tweak') return layerNum >= m.layer && (m.endLayer == null || layerNum <= m.endLayer);
     return m.layer === layerNum;
   });
   for (const mod of mods) {
@@ -3546,6 +3616,8 @@ function updateViewerOverlay(layerNum) {
     } else if (mod.type === 'zoffset') {
       const sign = mod.offset >= 0 ? '+' : '';
       html += `<div class="viewer-mod-banner pause">↕ Z-Offset: ${sign}${mod.offset}mm${mod.note ? ' – ' + mod.note : ''}</div>`;
+    } else if (mod.type === 'tweak') {
+      html += `<div class="viewer-mod-banner custom">${tweakText(mod)}</div>`;
     } else if (mod.type === 'custom') {
       html += `<div class="viewer-mod-banner custom">⚙ Custom G-code inserted</div>`;
     } else if (mod.type === 'recovery') {

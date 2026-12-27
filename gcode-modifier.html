@@ -525,6 +525,8 @@ main { display: flex; flex: 1; overflow: hidden; }
 .mod-badge.eject { background: rgba(74,222,128,.15); color: var(--green); }
 .mod-badge.custom { background: rgba(0,200,255,.12); color: var(--accent); }
 .mod-badge.zoffset { background: rgba(251,146,60,.15); color: var(--orange); }
+.review-verdict { font-size: 12px; margin-left: 12px; white-space: pre-line; cursor: help; }
+.mod-badge.tweak { background: rgba(96,165,250,.15); color: var(--accent); }
 .mod-badge.recovery { background: rgba(239,68,68,.15); color: var(--red, #ef4444); }
 .mod-badge.line-delete { background: rgba(239,68,68,.15); color: var(--red, #ef4444); }
 .mod-badge.line-edit { background: rgba(96,165,250,.15); color: var(--accent, #60a5fa); }
@@ -1471,6 +1473,7 @@ main { display: flex; flex: 1; overflow: hidden; }
         <button class="tab" data-tab="inserts" onclick="switchTab('inserts')" data-tooltip="Auto-detect holes for threaded inserts">Inserts</button>
         <button class="tab" data-tab="reference" onclick="switchTab('reference')" data-tooltip="G-code command reference guide">Reference</button>
         <button class="tab" data-tab="recovery" onclick="switchTab('recovery')" data-tooltip="Resume a failed print from a specific layer">Recovery</button>
+        <button class="tab" data-tab="tweaks" onclick="switchTab('tweaks')" data-tooltip="Change temperature or fan speed over a range of layers">Tweaks</button>
         <button class="tab" data-tab="cooling" onclick="switchTab('cooling')" data-tooltip="Fan speed profiles and cooling analysis">Cooling</button>
         <button class="tab" data-tab="pa-tuner" onclick="switchTab('pa-tuner')" data-tooltip="Generate pressure advance calibration patterns">PA Tuning</button>
         <button class="tab" data-tab="analysis" onclick="switchTab('analysis')" data-tooltip="Estimate whether the file will print as sliced, and find likely problems">Analysis</button>
@@ -1677,6 +1680,38 @@ main { display: flex; flex: 1; overflow: hidden; }
       </div>
 
       <!-- COOLING TAB -->
+      <div class="tab-content" id="tab-tweaks">
+        <div class="form-group">
+          <label>Setting</label>
+          <select id="tweakSetting" class="input" onchange="renderTweakForm()">
+            <option value="fan">Part fan speed (%)</option>
+            <option value="nozzle">Nozzle temperature (°C)</option>
+          </select>
+        </div>
+        <div class="form-group" id="tweakFilamentGroup" style="display:none">
+          <label>Filament</label>
+          <select id="tweakFilament" class="input"></select>
+        </div>
+        <div class="form-group">
+          <label>From layer</label>
+          <input type="number" id="tweakFrom" class="input" min="0" step="1">
+        </div>
+        <div class="form-group">
+          <label>To layer (empty = to the end)</label>
+          <input type="number" id="tweakTo" class="input" min="0" step="1">
+        </div>
+        <div class="form-group">
+          <label id="tweakValueLabel">Speed (%)</label>
+          <input type="number" id="tweakValue" class="input" step="1">
+        </div>
+        <button class="std-btn" onclick="addTweakFromForm()" style="width:100%">Add change</button>
+        <div style="font-size:12px;opacity:0.7;margin-top:8px">
+          Replaces the slicer's own commands on those layers, including extra cooling for
+          overhangs and bridges, then puts the file's values back. Tool changes are left alone.
+          A temperature change takes a while to reach the nozzle.
+        </div>
+      </div>
+
       <div class="tab-content" id="tab-cooling">
         <div class="section-label">Fan Rules</div>
         <div id="fanRulesList" class="fan-rules-list"></div>
@@ -1865,6 +1900,7 @@ main { display: flex; flex: 1; overflow: hidden; }
   <div class="review-header">
     <span class="review-title">Review changes</span>
     <span class="review-counter" id="reviewCounter">No changes</span>
+    <span class="review-verdict" id="reviewVerdict" role="status"></span>
     <button class="review-btn" id="reviewPrevBtn" onclick="reviewPrev()">Previous</button>
     <button class="review-btn" id="reviewNextBtn" onclick="reviewNext()">Next</button>
     <span class="review-spacer-flex"></span>
@@ -4805,7 +4841,216 @@ class GcodeParser {
   }
 }
 
+// The tweak list: hold a setting at a new value over a layer range, by rewriting the
+// slicer's own commands there and restoring the file's values afterwards.
+
+
+
+const TWEAK_LIMITS = { nozzle: [150, 320], fan: [0, 100] };
+
+const END_MARKER = '; MACHINE_END_GCODE_START';
+const PRINTING_MOVE = /^G[123]\s(?=[^;]*[XY])(?=[^;]*E\.?\d)/;
+const TWEAK_SETTINGS = ['nozzle', 'fan'];
+
+const rangeText = t => `layers ${t.from} to ${t.to ?? 'the end'}`;
+
+function usedFilaments(lines) {
+  const used = new Set();
+  for (const line of lines) {
+    const m = line.match(/^T(\d+)(?=\s|;|$)/);
+    if (m && Number(m[1]) < 32) used.add(Number(m[1]));
+  }
+  return used;
+}
+
+// A slicer header value for one filament; values are separated by ';' or ','
+function filamentSetting(lines, key, filament) {
+  const header = new RegExp(`^;\\s*${key}\\s*=\\s*(.+)$`);
+  for (const line of lines) {
+    const m = line.charCodeAt(0) === 59 && line.match(header);
+    if (!m) continue;
+    const values = m[1].split(/[;,]/);
+    return (values[filament] ?? values[0]).trim();
+  }
+  return null;
+}
+
+// The safe nozzle range for a filament: the file's own, else the material's, else the hard limits
+function nozzleRange(lines, filament) {
+  const low = Number(filamentSetting(lines, 'nozzle_temperature_range_low', filament));
+  const high = Number(filamentSetting(lines, 'nozzle_temperature_range_high', filament));
+  if (low > 0 && high >= low) return [low, high];
+  const material = filamentSetting(lines, 'filament_type', filament)?.toUpperCase();
+  return MATERIAL_PROFILES[material]?.nozzleTempRange ?? TWEAK_LIMITS.nozzle;
+}
+
+// Where printing stops: the end sequence must never be rewritten
+function printingEnd(lines, layers) {
+  const last = layers[layers.length - 1];
+  let lastMove = last.startLine;
+  for (let i = last.startLine; i <= last.endLine; i++) {
+    if (lines[i] === END_MARKER) return i;
+    if (PRINTING_MOVE.test(lines[i])) lastMove = i;
+  }
+  return lastMove + 1;
+}
+
+function tweakProblem(tweak, layers, filaments, lines) {
+  const [low, high] = TWEAK_LIMITS[tweak.setting] ?? [];
+  if (low === undefined) return `Unknown setting "${tweak.setting}"`;
+  if (!(tweak.value >= low && tweak.value <= high)) {
+    return `${tweak.setting} ${tweak.value} is outside ${low} to ${high}`;
+  }
+  if (tweak.to != null && tweak.to < tweak.from) return `The range ${rangeText(tweak)} ends before it starts`;
+  if (!layers.some(l => l.number >= tweak.from && (tweak.to == null || l.number <= tweak.to))) {
+    return `This file has no ${rangeText(tweak)}`;
+  }
+  if (tweak.setting === 'nozzle') {
+    if (tweak.filament == null && filaments.size > 1) {
+      return 'This file uses several filaments: choose which filament the temperature is for';
+    }
+    const [min, max] = nozzleRange(lines, tweak.filament ?? [...filaments][0] ?? 0);
+    if (tweak.value < min || tweak.value > max) {
+      return `${tweak.value} °C is outside this filament's range of ${min} to ${max} °C`;
+    }
+  }
+  return null;
+}
+
+// The line with its value replaced, or null if it does not set this setting
+function rewriteCommand(line, setting, value, hotend) {
+  const [code, ...comment] = line.split(';');
+  const tail = comment.length ? ';' + comment.join(';') : '';
+  const command = code.trim();
+  const indent = code.slice(0, code.length - code.trimStart().length);
+  const space = code.slice(code.trimEnd().length);
+  const target = command.match(/\sT(\d+)/);
+
+  if (setting === 'nozzle') {
+    if (!/^M10[49]\b/.test(command) || (target && Number(target[1]) !== hotend)) return null;
+    const current = command.match(/\s[SR]\s*([\d.]+)/);
+    if (!current || Number(current[1]) === 0) return null; // no target, or heater off
+    return indent + command.replace(/(\s[SR])\s*[\d.]+/, `$1${value}`) + space + tail;
+  }
+  if (!/^M10[67]\b/.test(command)) return null;
+  const port = command.match(/\sP(\d+)/);
+  if (port && port[1] !== '1') return null; // aux and chamber fans
+  const s = Math.round(value * 255 / 100);
+  let next;
+  if (command.startsWith('M107')) next = command.replace('M107', `M106 S${s}`);
+  else if (/\sS\s*[\d.]+/.test(command)) next = command.replace(/(\sS)\s*[\d.]+/, `$1${s}`);
+  else next = `${command} S${s}`;
+  return indent + next + space + tail;
+}
+
+const setCommand = (setting, value) =>
+  setting === 'nozzle' ? `M104 S${value}` : `M106 S${Math.round(value * 255 / 100)}`;
+
+/**
+ * Returns new lines with the enabled tweaks applied, where each original line now is
+ * (newIndex), and what could not be done (problems). Later tweaks win over earlier ones.
+ */
+function applyTweaks(lines, allLayers, tweaks, { firstLayer = 0 } = {}) {
+  const layers = allLayers.filter(l => l.number >= firstLayer);
+  const problems = [];
+  const enabled = tweaks.filter(t => t.enabled);
+  const unchanged = () => ({ lines, newIndex: lines.map((_, i) => i), problems });
+  if (!enabled.length) return unchanged();
+
+  const filaments = usedFilaments(lines);
+  const active = enabled.filter(t => {
+    const problem = layers.length ? tweakProblem(t, layers, filaments, lines) : 'This file has no layers';
+    if (problem) problems.push(problem);
+    return !problem;
+  });
+  if (!active.length) return unchanged();
+
+  const events = scanConditions(lines);
+  const hotendOf = hotendMapper(lines);
+  const bodyEnd = printingEnd(lines, layers);
+  const startOf = new Map(layers.map(l => [l.startLine, l.number]));
+  const used = new Set();
+  const out = [];
+  const newIndex = new Array(lines.length);
+  let layer = null;
+  let filament = 0;
+  let inChange = false;
+  let inSwap = false;
+  let applied = { nozzle: null, fan: null };
+
+  const wanted = setting => {
+    if (layer === null) return null;
+    return active.findLast(t => t.setting === setting && layer >= t.from && (t.to == null || layer <= t.to)
+      && (t.filament == null || t.filament === filament)) ?? null;
+  };
+
+  // Emit whatever is needed so the printer is in the wanted state at original line i
+  const sync = (i, force = false) => {
+    for (const setting of TWEAK_SETTINGS) {
+      const tweak = wanted(setting);
+      const value = tweak?.value ?? null;
+      if (tweak && (force || value !== applied[setting])) {
+        out.push(`${setCommand(setting, value)} ; tweak`);
+        used.add(tweak);
+      } else if (!tweak && applied[setting] !== null) {
+        const before = conditionsAt(events, i)[setting];
+        if (before !== null) {
+          const original = setting === 'fan' ? Math.round(before * 100 * 1000) / 1000 : before;
+          out.push(`${setCommand(setting, original)} ; tweak: restore`);
+        }
+      }
+      applied = { ...applied, [setting]: value };
+    }
+  };
+
+  for (let i = 0; i < lines.length; i++) {
+    let line = lines[i];
+    const text = line.trimStart();
+    if (startOf.has(i)) layer = startOf.get(i);
+    if (i === bodyEnd) {
+      layer = null;
+      sync(i);
+    }
+
+    const wasProtected = inChange || inSwap;
+    if (/^; CP[ _]TOOLCHANGE START/.test(text)) inChange = true;
+    if (/^M620 S\d+A/.test(text)) inSwap = true;
+    const change = text.match(/^T(\d+)(?=\s|;|$)/);
+    if (change && Number(change[1]) < 32 && Number(change[1]) !== filament) {
+      filament = Number(change[1]);
+      applied = { ...applied, nozzle: null }; // the other filament keeps the file's temperature
+    }
+
+    const protectedLine = inChange || inSwap;
+    if (!protectedLine) {
+      for (const setting of TWEAK_SETTINGS) {
+        const tweak = wanted(setting);
+        if (!tweak) continue;
+        const next = rewriteCommand(line, setting, tweak.value, hotendOf(filament));
+        if (next === null) continue;
+        line = next;
+        applied = { ...applied, [setting]: tweak.value };
+        used.add(tweak);
+      }
+    }
+
+    newIndex[i] = out.length;
+    out.push(line);
+
+    if (/^; CP[ _]TOOLCHANGE END/.test(text)) inChange = false;
+    if (/^M621 S\d+A/.test(text)) inSwap = false;
+    if (i < bodyEnd && !(inChange || inSwap)) sync(i, wasProtected || protectedLine);
+  }
+
+  for (const tweak of active) {
+    if (!used.has(tweak)) problems.push(`The ${tweak.setting} change on ${rangeText(tweak)} had no effect`);
+  }
+  return { lines: out, newIndex, problems };
+}
+
 // ===== G-CODE MODIFIER =====
+
+
 class GcodeModifier {
   constructor() {
     this.modifications = [];
@@ -4871,6 +5116,30 @@ class GcodeModifier {
     };
     this.modifications.push(mod);
     return mod;
+  }
+
+  addTweak({ setting, from, to = null, value, filament = null }) {
+    const mod = {
+      id: this._id(), type: 'tweak', layer: from,
+      endLayer: to, setting, value, filament, enabled: true
+    };
+    this.modifications.push(mod);
+    return mod;
+  }
+
+  // A new object, so earlier undo states keep the old one
+  toggleTweak(modId) {
+    this.modifications = this.modifications.map(m => (m.id === modId ? { ...m, enabled: !m.enabled } : m));
+  }
+
+  // Tweaks rewrite the original file first; other changes are then placed by where lines moved to
+  _tweak(originalLines, parser, firstLayer) {
+    const tweaks = this.modifications.filter(m => m.type === 'tweak')
+      .map(m => ({ ...m, from: m.layer, to: m.endLayer }));
+    const { lines, newIndex, problems } = applyTweaks(originalLines, parser.layers, tweaks, { firstLayer });
+    const layers = parser.layers.map(l => ({ ...l, startLine: newIndex[l.startLine], endLine: newIndex[l.endLine] }));
+    const byNumber = new Map(layers.map(l => [l.number, l]));
+    return { lines, newIndex, problems, view: { layers, getLayerByNumber: n => byNumber.get(n) } };
   }
 
   remove(modId) {
@@ -4995,8 +5264,15 @@ class GcodeModifier {
     return { x, y, z, f, eMode };
   }
 
-  applyAll(originalLines, parser) {
-    let result = [...originalLines];
+  tweakProblems(originalLines, parser) {
+    return this._tweak(originalLines, parser, 0).problems;
+  }
+
+  applyAll(originalLines, sourceParser) {
+    const recovery = this.modifications.find(m => m.type === 'recovery');
+    const tweaked = this._tweak(originalLines, sourceParser, recovery?.resumeLayer ?? 0);
+    const parser = tweaked.view;
+    let result = [...tweaked.lines];
 
     // === RECOVERY: strip layers below resume point, shift Z to bed, override first-layer speeds ===
     const recoveryMod = this.modifications.find(m => m.type === 'recovery');
@@ -5110,7 +5386,7 @@ class GcodeModifier {
 
     // Separate mod types
     const zoffsetMods = this.modifications.filter(m => m.type === 'zoffset');
-    const layerMods = this.modifications.filter(m => m.type !== 'eject' && m.type !== 'zoffset' && m.type !== 'recovery');
+    const layerMods = this.modifications.filter(m => !['eject', 'zoffset', 'recovery', 'tweak'].includes(m.type));
     const ejectMods = this.modifications.filter(m => m.type === 'eject');
 
     // Apply z-offset modifications by adjusting Z values in affected lines
@@ -5189,7 +5465,7 @@ class GcodeModifier {
 
         if (mod.type === 'pause' && mod.lineNumber != null) {
           // Mid-layer pause: insert before the specified line
-          insertLine = mod.lineNumber + recoveryLineShift;
+          insertLine = tweaked.newIndex[mod.lineNumber] + recoveryLineShift;
         } else {
           insertLine = layer.startLine + 1 + recoveryLineShift;
         }
@@ -6220,16 +6496,32 @@ function getMaterialProfile(type, overrides = {}) {
 
 // Temperatures and part-cooling fan in effect over a print, as change events by line.
 
-function scanConditions(lines) {
-  const events = [];
-  const temps = []; // nozzle target per hotend
-  const maps = {};  // Bambu headers: filament slot -> extruder -> the T number M104 uses
-  let active = 0;
-  const hotendOf = slot => {
+const MAP_HEADER = /^;\s*(filament_map|physical_extruder_map)\s*=\s*([\d,\s]+)$/;
+
+// Bambu headers: filament slot -> extruder -> the T number M104 uses
+function hotendFrom(maps) {
+  return slot => {
     const extruder = maps.filament_map?.[slot];
     if (extruder === undefined) return slot; // elsewhere a tool is its own hotend
     return maps.physical_extruder_map?.[extruder - 1] ?? extruder - 1;
   };
+}
+
+function hotendMapper(lines) {
+  const maps = {};
+  for (const line of lines) {
+    const m = line.charCodeAt(0) === 59 && line.match(MAP_HEADER);
+    if (m) maps[m[1]] = m[2].split(',').map(Number);
+  }
+  return hotendFrom(maps);
+}
+
+function scanConditions(lines) {
+  const events = [];
+  const temps = []; // nozzle target per hotend
+  const maps = {};
+  let active = 0;
+  const hotendOf = hotendFrom(maps);
   let state = { nozzle: null, bed: null, chamber: null, fan: 0 };
   const apply = (key, value, i) => {
     if (state[key] === value) return;
@@ -6241,7 +6533,7 @@ function scanConditions(lines) {
     // Bambu indents much of its start G-code
     const line = first === 32 || first === 9 ? lines[i].trimStart() : lines[i];
     if (line.charCodeAt(0) === 59) { // ';'
-      const m = line.match(/^;\s*(filament_map|physical_extruder_map)\s*=\s*([\d,\s]+)$/);
+      const m = line.match(MAP_HEADER);
       if (m) maps[m[1]] = m[2].split(',').map(Number);
       continue;
     }
@@ -10629,6 +10921,27 @@ function measureContext(summary, dropdownMaterial, values, chamberType) {
   };
 }
 
+// What a set of changes does to the Will It Print result, in words.
+const countsText = ({ change, watch }) => `${change} to change, ${watch} to watch`;
+
+function compareOutcomes(before, after) {
+  const unchecked = [before, after].find(side => !side.summary.analyzed);
+  if (unchecked) {
+    const reason = unchecked.summary.reason ? ` ${unchecked.summary.reason}` : '';
+    return { text: `Will It Print: could not check this file.${reason}`, detail: '' };
+  }
+  const titles = side => side.findings.map(f => f.title);
+  const added = titles(after).filter(t => !titles(before).includes(t));
+  const gone = titles(before).filter(t => !titles(after).includes(t));
+  const detail = [...added.map(t => `New: ${t}`), ...gone.map(t => `Gone: ${t}`)].join('\n');
+  const was = countsText(before.summary.counts);
+  const now = countsText(after.summary.counts);
+  const text = !detail && was === now
+    ? `Will It Print: no difference (${now})`
+    : `Will It Print: before ${was} → after ${now}`;
+  return { text, detail };
+}
+
 let _fanProfileNextId = 1;
 
 class FanProfileEngine {
@@ -10706,6 +11019,12 @@ class FanProfileEngine {
       result[l] = { 0: 0, 1: 0, 2: 0 };
     }
 
+    this._applyRules(result, totalLayers);
+    this._compiled = result;
+    return result;
+  }
+
+  _applyRules(result, totalLayers) {
     // Apply rules in order (later rules override)
     for (const rule of this._rules) {
       if (rule.type === 'layer-range') {
@@ -10725,9 +11044,24 @@ class FanProfileEngine {
         result[layerNum][channel] = speed;
       }
     }
+  }
 
-    this._compiled = result;
-    return result;
+  /** The part fan speed the rules ask for, as layer ranges. Layers no rule covers are left out. */
+  partFanRanges(totalLayers) {
+    const covered = {};
+    for (let l = 0; l < totalLayers; l++) covered[l] = {};
+    this._applyRules(covered, totalLayers);
+
+    let ranges = [];
+    for (let l = 0; l < totalLayers; l++) {
+      const value = covered[l][0];
+      if (value === undefined) continue;
+      const last = ranges[ranges.length - 1];
+      ranges = last && last.to === l - 1 && last.value === value
+        ? [...ranges.slice(0, -1), { ...last, to: l }]
+        : [...ranges, { from: l, to: l, value }];
+    }
+    return ranges;
   }
 
   _applyLayerRange(result, rule, totalLayers) {
@@ -15191,24 +15525,56 @@ async function reviewStartViews(session, beforeLines, afterLines, sets) {
     reviewClearSide(side);
   }
   const cached = reviewBeforeCache && reviewBeforeCache.lines === beforeLines ? reviewBeforeCache.parser : null;
+  reviewEl('reviewVerdict').textContent = '';
   // Sides are independent: a failure on one must not block or hide the other
-  await Promise.all([
+  const [before, after] = await Promise.all([
     reviewRunSide(sides.before, beforeLines, session, sets.removedBefore, cached, (p) => {
       if (!cached) reviewBeforeCache = { lines: beforeLines, parser: p };
     }),
     reviewRunSide(sides.after, afterLines, session, sets.addedAfter, null, null),
   ]);
+  await reviewCompareVerdicts(session, before, after);
+}
+
+// Run Will It Print on the file as loaded and as it will be exported
+async function reviewCompareVerdicts(session, before, after) {
+  if (!before || !after || !reviewState.hunks.length) return;
+  const verdict = reviewEl('reviewVerdict');
+  verdict.textContent = 'Will It Print: checking...';
+  try {
+    const results = [];
+    for (const p of [before, after]) {
+      const engine = new OutcomeEngine();
+      await engine.analyzeAsync(p.layerMoves, {
+        ...analysisProfile,
+        _parsedLines: p.lines,
+        _layers: p.layers,
+        _strandStateAt: i => p.strandStateAt(i),
+        _filamentDiameters: p.filamentDiameters,
+      }, () => { if (session !== reviewSession || !reviewIsOpen) engine.clear(); });
+      if (session !== reviewSession || !reviewIsOpen) return;
+      results.push({ summary: engine.getSummary(), findings: engine.getFindings() });
+    }
+    const { text, detail } = compareOutcomes(results[0], results[1]);
+    verdict.textContent = text;
+    verdict.title = detail;
+  } catch (err) {
+    console.error('Verdict comparison failed:', err);
+    if (session === reviewSession) verdict.textContent = 'Will It Print: the check failed';
+  }
 }
 
 async function reviewRunSide(side, lines, session, highlightSet, cachedParser, onParsed) {
   try {
     const p = await reviewParseSide(side, lines, session, highlightSet, cachedParser);
-    if (!p) return; // stale session, or parse failure already reported
+    if (!p) return null; // stale session, or parse failure already reported
     if (onParsed) onParsed(p);
     reviewSideReady(side);
+    return p;
   } catch (err) {
     console.error('Review view failed:', err);
     if (session === reviewSession) side.status.textContent = '3D view unavailable';
+    return null;
   }
 }
 
@@ -15235,6 +15601,8 @@ function openReview() {
     return;
   }
   const afterLines = modifier.applyAll(parser.lines, parser);
+  const tweakWarnings = modifier.tweakProblems(parser.lines, parser);
+  if (tweakWarnings.length) showToast(tweakWarnings[0], 'warning');
   const beforeLines = originalLines;
   const recoveryMod = modifier.modifications.find(m => m.type === 'recovery');
   const exportBaseName = parser.fileName.replace(/\.gcode$/i, '');
@@ -16981,8 +17349,8 @@ async function loadFileFromReader(e, file, isBgcode) {
 
 // ===== LAYER LIST =====
 function getModdedLayers() {
-  const moddedLayers = new Set(modifier.modifications.filter(m => m.layer !== Infinity && m.layer !== 'end' && m.type !== 'zoffset').map(m => m.layer));
-  for (const mod of modifier.modifications.filter(m => m.type === 'zoffset')) {
+  const moddedLayers = new Set(modifier.modifications.filter(m => m.layer !== Infinity && m.layer !== 'end' && m.type !== 'zoffset' && m.type !== 'tweak').map(m => m.layer));
+  for (const mod of modifier.modifications.filter(m => m.type === 'zoffset' || (m.type === 'tweak' && m.enabled))) {
     for (const layer of parser.layers) {
       if (layer.number >= mod.layer && (mod.endLayer == null || layer.number <= mod.endLayer)) {
         moddedLayers.add(layer.number);
@@ -17577,6 +17945,7 @@ function renderSectionLines(section, sectionIdx) {
 function renderModificationsForLayer(layerNum) {
   const mods = modifier.modifications.filter(m => {
     if (m.type === 'pause' && m.lineNumber != null) return false; // shown inline
+    if (m.type === 'tweak') return false; // rewrites commands rather than inserting a block
     if (m.type === 'zoffset') return layerNum >= m.layer && (m.endLayer == null || layerNum <= m.endLayer);
     return m.layer === layerNum;
   });
@@ -17742,7 +18111,7 @@ function syntaxHighlight(line) {
 
 function highlightSearchMatch(html, query) {
   if (!query) return html;
-  const q = query.replace(/[.*+?^${}()|[\]\\]/g, '\\<!-- SCRIPTS -->');
+  const q = query.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
   const regex = new RegExp(`(${q})`, 'gi');
   return html.replace(/(<[^>]+>)|([^<]+)/g, (match, tag, text) => {
     if (tag) return tag;
@@ -18146,6 +18515,9 @@ async function switchTab(tabName) {
   if (tabName === 'pa-tuner') {
     renderPaTuner();
   }
+  if (tabName === 'tweaks') {
+    renderTweakForm();
+  }
 }
 
 // ===== REFERENCE TAB =====
@@ -18471,13 +18843,66 @@ function updateFanSummary() {
     return;
   }
 
-  const totalLayers = parser.layers.length;
-  const commands = fanProfileEngine.generateGcode(totalLayers);
-  let cmdCount = 0;
-  for (const entry of commands) {
-    cmdCount += entry.gcode.split('\n').length;
+  const ranges = fanProfileEngine.partFanRanges(parser.layers.length);
+  el.textContent = ranges.length + ' part fan range' + (ranges.length !== 1 ? 's' : '') + ' will be applied';
+}
+
+// ===== TWEAKS =====
+function tweakText(mod) {
+  const range = mod.endLayer != null ? `L${mod.layer}–${mod.endLayer}` : `L${mod.layer}+`;
+  const what = mod.setting === 'fan' ? `part fan ${mod.value}%` : `nozzle ${mod.value} °C`;
+  const filament = mod.filament != null ? ` (filament ${mod.filament + 1})` : '';
+  return `${range}: ${what}${filament}${mod.enabled ? '' : ' – off'}`;
+}
+
+function renderTweakForm() {
+  const setting = document.getElementById('tweakSetting').value;
+  document.getElementById('tweakValueLabel').textContent = setting === 'fan' ? 'Speed (%)' : 'Temperature (°C)';
+  const used = [...new Set((parser.lines || []).map(l => l.match(/^T(\d+)(?=\s|;|$)/)?.[1])
+    .filter(t => t !== undefined && Number(t) < 32).map(Number))].sort((a, b) => a - b);
+  const select = document.getElementById('tweakFilament');
+  const previous = select.value;
+  select.innerHTML = used.map(t => `<option value="${t}">Filament ${t + 1}</option>`).join('');
+  if (used.includes(Number(previous))) select.value = previous;
+  document.getElementById('tweakFilamentGroup').style.display = setting === 'nozzle' && used.length > 1 ? '' : 'none';
+}
+
+function addTweakFromForm() {
+  if (!parser || !parser.layers || parser.layers.length === 0) {
+    showToast('Load a file first', 'error');
+    return;
   }
-  el.textContent = cmdCount + ' fan command' + (cmdCount !== 1 ? 's' : '') + ' will be inserted across ' + commands.length + ' layer' + (commands.length !== 1 ? 's' : '');
+  renderTweakForm();
+  const field = id => document.getElementById(id).value.trim();
+  if (field('tweakFrom') === '' || field('tweakValue') === '') {
+    showToast('Enter the first layer and the new value', 'warning');
+    return;
+  }
+  const setting = field('tweakSetting');
+  const multi = document.getElementById('tweakFilamentGroup').style.display !== 'none';
+  const mod = modifier.addTweak({
+    setting,
+    from: Number(field('tweakFrom')),
+    to: field('tweakTo') === '' ? null : Number(field('tweakTo')),
+    value: Number(field('tweakValue')),
+    filament: multi ? Number(field('tweakFilament')) : null,
+  });
+  // Ask about this change alone, so the message is about what was just typed
+  const trial = new GcodeModifier();
+  trial.modifications = [mod];
+  const problems = trial.tweakProblems(parser.lines, parser);
+  if (problems.length) {
+    modifier.remove(mod.id);
+    showToast(problems[0], 'error');
+    return;
+  }
+  refreshAfterMod();
+  showToast('Added ' + tweakText(mod), 'success');
+}
+
+function toggleTweak(modId) {
+  modifier.toggleTweak(modId);
+  refreshAfterMod();
 }
 
 function applyFanProfile() {
@@ -18487,24 +18912,32 @@ function applyFanProfile() {
   }
 
   const totalLayers = parser.layers.length;
-  // Compile with moves if available for feature-type rules
-  const hasFeatureRules = fanProfileEngine._rules.some(r => r.type === 'feature-type');
-  if (hasFeatureRules && parser.layerMoves) {
-    fanProfileEngine.compileWithMoves(totalLayers, parser.layerMoves);
-  } else {
-    fanProfileEngine.compile(totalLayers);
-  }
+  const ranges = fanProfileEngine.partFanRanges(totalLayers);
 
-  const commands = fanProfileEngine.generateGcode(totalLayers);
-  let cmdCount = 0;
-  for (const entry of commands) {
-    const lines = entry.gcode.split('\n');
-    cmdCount += lines.length;
-    modifier.addCustom(entry.layer, entry.gcode);
+  // Part fan rules become tweaks, which the slicer's own commands cannot override
+  modifier.modifications = modifier.modifications.filter(m => m.source !== 'fan-profile');
+  for (const range of ranges) {
+    const to = range.to >= totalLayers - 1 ? null : range.to;
+    const mod = modifier.addTweak({ setting: 'fan', from: range.from, to, value: Math.round(range.value) });
+    mod.source = 'fan-profile';
+  }
+  // Listed first, so that changes made by hand win where they overlap
+  const fromRules = m => m.source === 'fan-profile';
+  modifier.modifications = [...modifier.modifications.filter(fromRules), ...modifier.modifications.filter(m => !fromRules(m))];
+
+  // Auxiliary and chamber fans are still inserted at the layer where they change
+  const compiled = fanProfileEngine.compile(totalLayers);
+  const other = [1, 2].filter(ch => Object.values(compiled).some(speeds => speeds[ch] > 0));
+  for (const entry of fanProfileEngine.generateGcode(totalLayers)) {
+    const gcode = entry.gcode.split('\n').filter(line => other.some(ch => line.includes(` P${ch} `))).join('\n');
+    if (!gcode) continue;
+    modifier.addCustom(entry.layer, gcode).source = 'fan-profile';
   }
 
   refreshAfterMod();
-  showToast('Applied ' + cmdCount + ' fan command' + (cmdCount !== 1 ? 's' : ''), 'success');
+  const skipped = fanProfileEngine._rules.some(r => r.type === 'feature-type');
+  showToast(`Applied ${ranges.length} part fan range${ranges.length !== 1 ? 's' : ''}`
+    + (skipped ? '. Feature rules only affect the preview' : ''), skipped ? 'warning' : 'success');
 }
 
 function resetFanProfile() {
@@ -19060,6 +19493,9 @@ function renderModsList() {
       case 'recovery':
         desc = `Resume from layer ${mod.resumeLayer}`;
         break;
+      case 'tweak':
+        desc = tweakText(mod);
+        break;
     }
 
     html += `<div class="mod-item" data-id="${mod.id}" draggable="true"
@@ -19070,6 +19506,7 @@ function renderModsList() {
       <span class="mod-badge ${badge}">${badge}</span>
       <span class="mod-desc" title="${desc}">${desc}</span>
       <div class="mod-actions">
+        ${mod.type === 'tweak' ? `<button class="mod-action" onclick="toggleTweak('${mod.id}')" title="Switch this change on or off">${mod.enabled ? 'On' : 'Off'}</button>` : ''}
         <button class="mod-action delete" onclick="modifier.remove('${mod.id}');refreshAfterMod()" title="Delete">&times;</button>
       </div>
     </div>`;
@@ -19309,7 +19746,8 @@ function updateViewerOverlay(layerNum) {
 
   // Show modification banners
   const mods = modifier.modifications.filter(m => {
-    if (m.type === 'zoffset') return layerNum >= m.layer && (m.endLayer == null || layerNum <= m.endLayer);
+    if (m.type === 'tweak' && !m.enabled) return false;
+    if (m.type === 'zoffset' || m.type === 'tweak') return layerNum >= m.layer && (m.endLayer == null || layerNum <= m.endLayer);
     return m.layer === layerNum;
   });
   for (const mod of mods) {
@@ -19324,6 +19762,8 @@ function updateViewerOverlay(layerNum) {
     } else if (mod.type === 'zoffset') {
       const sign = mod.offset >= 0 ? '+' : '';
       html += `<div class="viewer-mod-banner pause">↕ Z-Offset: ${sign}${mod.offset}mm${mod.note ? ' – ' + mod.note : ''}</div>`;
+    } else if (mod.type === 'tweak') {
+      html += `<div class="viewer-mod-banner custom">${tweakText(mod)}</div>`;
     } else if (mod.type === 'custom') {
       html += `<div class="viewer-mod-banner custom">⚙ Custom G-code inserted</div>`;
     } else if (mod.type === 'recovery') {

@@ -75,6 +75,12 @@ export class FanProfileEngine {
       result[l] = { 0: 0, 1: 0, 2: 0 };
     }
 
+    this._applyRules(result, totalLayers);
+    this._compiled = result;
+    return result;
+  }
+
+  _applyRules(result, totalLayers) {
     // Apply rules in order (later rules override)
     for (const rule of this._rules) {
       if (rule.type === 'layer-range') {
@@ -94,9 +100,24 @@ export class FanProfileEngine {
         result[layerNum][channel] = speed;
       }
     }
+  }
 
-    this._compiled = result;
-    return result;
+  /** The part fan speed the rules ask for, as layer ranges. Layers no rule covers are left out. */
+  partFanRanges(totalLayers) {
+    const covered = {};
+    for (let l = 0; l < totalLayers; l++) covered[l] = {};
+    this._applyRules(covered, totalLayers);
+
+    let ranges = [];
+    for (let l = 0; l < totalLayers; l++) {
+      const value = covered[l][0];
+      if (value === undefined) continue;
+      const last = ranges[ranges.length - 1];
+      ranges = last && last.to === l - 1 && last.value === value
+        ? [...ranges.slice(0, -1), { ...last, to: l }]
+        : [...ranges, { from: l, to: l, value }];
+    }
+    return ranges;
   }
 
   _applyLayerRange(result, rule, totalLayers) {

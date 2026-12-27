@@ -197,24 +197,56 @@ async function reviewStartViews(session, beforeLines, afterLines, sets) {
     reviewClearSide(side);
   }
   const cached = reviewBeforeCache && reviewBeforeCache.lines === beforeLines ? reviewBeforeCache.parser : null;
+  reviewEl('reviewVerdict').textContent = '';
   // Sides are independent: a failure on one must not block or hide the other
-  await Promise.all([
+  const [before, after] = await Promise.all([
     reviewRunSide(sides.before, beforeLines, session, sets.removedBefore, cached, (p) => {
       if (!cached) reviewBeforeCache = { lines: beforeLines, parser: p };
     }),
     reviewRunSide(sides.after, afterLines, session, sets.addedAfter, null, null),
   ]);
+  await reviewCompareVerdicts(session, before, after);
+}
+
+// Run Will It Print on the file as loaded and as it will be exported
+async function reviewCompareVerdicts(session, before, after) {
+  if (!before || !after || !reviewState.hunks.length) return;
+  const verdict = reviewEl('reviewVerdict');
+  verdict.textContent = 'Will It Print: checking...';
+  try {
+    const results = [];
+    for (const p of [before, after]) {
+      const engine = new OutcomeEngine();
+      await engine.analyzeAsync(p.layerMoves, {
+        ...analysisProfile,
+        _parsedLines: p.lines,
+        _layers: p.layers,
+        _strandStateAt: i => p.strandStateAt(i),
+        _filamentDiameters: p.filamentDiameters,
+      }, () => { if (session !== reviewSession || !reviewIsOpen) engine.clear(); });
+      if (session !== reviewSession || !reviewIsOpen) return;
+      results.push({ summary: engine.getSummary(), findings: engine.getFindings() });
+    }
+    const { text, detail } = compareOutcomes(results[0], results[1]);
+    verdict.textContent = text;
+    verdict.title = detail;
+  } catch (err) {
+    console.error('Verdict comparison failed:', err);
+    if (session === reviewSession) verdict.textContent = 'Will It Print: the check failed';
+  }
 }
 
 async function reviewRunSide(side, lines, session, highlightSet, cachedParser, onParsed) {
   try {
     const p = await reviewParseSide(side, lines, session, highlightSet, cachedParser);
-    if (!p) return; // stale session, or parse failure already reported
+    if (!p) return null; // stale session, or parse failure already reported
     if (onParsed) onParsed(p);
     reviewSideReady(side);
+    return p;
   } catch (err) {
     console.error('Review view failed:', err);
     if (session === reviewSession) side.status.textContent = '3D view unavailable';
+    return null;
   }
 }
 
@@ -241,6 +273,8 @@ function openReview() {
     return;
   }
   const afterLines = modifier.applyAll(parser.lines, parser);
+  const tweakWarnings = modifier.tweakProblems(parser.lines, parser);
+  if (tweakWarnings.length) showToast(tweakWarnings[0], 'warning');
   const beforeLines = originalLines;
   const recoveryMod = modifier.modifications.find(m => m.type === 'recovery');
   const exportBaseName = parser.fileName.replace(/\.gcode$/i, '');

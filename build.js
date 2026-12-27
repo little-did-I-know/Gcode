@@ -14,6 +14,7 @@ const FILES = [
   'hole-detector.js',
   'e-repair.js',
   'parser.js',
+  'tweaks.js',
   'modifier.js',
   'line-diff.js',
   'gcode-dictionary.js',
@@ -31,6 +32,7 @@ const FILES = [
   'flow-analyzer.js',
   'outcome-engine.js',
   'outcome-ui.js',
+  'outcome-compare.js',
   'fan-profile.js',
   'diagnostics.js',
   'insights.js',
@@ -67,6 +69,7 @@ for (const file of FILES) {
   js += code + '\n';
 }
 
-html = html.replace('<!-- SCRIPTS -->', '<script>\n' + js + '</script>');
+// A function, so that $ sequences in the code are not treated as replacement patterns
+html = html.replace('<!-- SCRIPTS -->', () => '<script>\n' + js + '</script>');
 fs.writeFileSync(path.join(__dirname, 'gcode-modifier.html'), html);
 console.log('Built gcode-modifier.html');

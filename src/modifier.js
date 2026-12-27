@@ -1,4 +1,6 @@
 // ===== G-CODE MODIFIER =====
+import { applyTweaks } from './tweaks.js';
+
 export class GcodeModifier {
   constructor() {
     this.modifications = [];
@@ -64,6 +66,30 @@ export class GcodeModifier {
     };
     this.modifications.push(mod);
     return mod;
+  }
+
+  addTweak({ setting, from, to = null, value, filament = null }) {
+    const mod = {
+      id: this._id(), type: 'tweak', layer: from,
+      endLayer: to, setting, value, filament, enabled: true
+    };
+    this.modifications.push(mod);
+    return mod;
+  }
+
+  // A new object, so earlier undo states keep the old one
+  toggleTweak(modId) {
+    this.modifications = this.modifications.map(m => (m.id === modId ? { ...m, enabled: !m.enabled } : m));
+  }
+
+  // Tweaks rewrite the original file first; other changes are then placed by where lines moved to
+  _tweak(originalLines, parser, firstLayer) {
+    const tweaks = this.modifications.filter(m => m.type === 'tweak')
+      .map(m => ({ ...m, from: m.layer, to: m.endLayer }));
+    const { lines, newIndex, problems } = applyTweaks(originalLines, parser.layers, tweaks, { firstLayer });
+    const layers = parser.layers.map(l => ({ ...l, startLine: newIndex[l.startLine], endLine: newIndex[l.endLine] }));
+    const byNumber = new Map(layers.map(l => [l.number, l]));
+    return { lines, newIndex, problems, view: { layers, getLayerByNumber: n => byNumber.get(n) } };
   }
 
   remove(modId) {
@@ -188,8 +214,15 @@ export class GcodeModifier {
     return { x, y, z, f, eMode };
   }
 
-  applyAll(originalLines, parser) {
-    let result = [...originalLines];
+  tweakProblems(originalLines, parser) {
+    return this._tweak(originalLines, parser, 0).problems;
+  }
+
+  applyAll(originalLines, sourceParser) {
+    const recovery = this.modifications.find(m => m.type === 'recovery');
+    const tweaked = this._tweak(originalLines, sourceParser, recovery?.resumeLayer ?? 0);
+    const parser = tweaked.view;
+    let result = [...tweaked.lines];
 
     // === RECOVERY: strip layers below resume point, shift Z to bed, override first-layer speeds ===
     const recoveryMod = this.modifications.find(m => m.type === 'recovery');
@@ -303,7 +336,7 @@ export class GcodeModifier {
 
     // Separate mod types
     const zoffsetMods = this.modifications.filter(m => m.type === 'zoffset');
-    const layerMods = this.modifications.filter(m => m.type !== 'eject' && m.type !== 'zoffset' && m.type !== 'recovery');
+    const layerMods = this.modifications.filter(m => !['eject', 'zoffset', 'recovery', 'tweak'].includes(m.type));
     const ejectMods = this.modifications.filter(m => m.type === 'eject');
 
     // Apply z-offset modifications by adjusting Z values in affected lines
@@ -382,7 +415,7 @@ export class GcodeModifier {
 
         if (mod.type === 'pause' && mod.lineNumber != null) {
           // Mid-layer pause: insert before the specified line
-          insertLine = mod.lineNumber + recoveryLineShift;
+          insertLine = tweaked.newIndex[mod.lineNumber] + recoveryLineShift;
         } else {
           insertLine = layer.startLine + 1 + recoveryLineShift;
         }
