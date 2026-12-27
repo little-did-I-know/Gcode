@@ -2015,7 +2015,56 @@ function updateDiagnosticBadge() {
   }
 }
 
+function renderOutcomeSummary() {
+  const el = document.getElementById('outcomeSummary');
+  if (!el) return;
+  const loaded = parser.layers && parser.layers.length > 0;
+  el.innerHTML = analysisManager.isAnalyzed('outcome') ? summaryHtml(outcomeEngine.getSummary())
+    : loaded ? summaryHtml(null) : '';
+}
+
+function renderOutcomeAdvanced() {
+  const root = document.getElementById('outcomeAdvanced');
+  if (!root) return;
+  const open = root.querySelector('details.outcome-advanced')?.open;
+  const profile = loadProfile(localStorage);
+  const material = analysisProfile.material || getMaterialProfile('PLA');
+  const focused = root.contains(document.activeElement) ? document.activeElement.dataset.key : null;
+  root.innerHTML = advancedHtml(resolveInputs(material, profile), profile);
+  if (open) root.querySelector('details.outcome-advanced').open = true;
+  if (focused) root.querySelector(`[data-key="${focused}"]`)?.focus();
+}
+
+async function onPrintProfileChange(profile) {
+  try {
+    saveProfile(localStorage, profile);
+  } catch (err) {
+    showToast('The profile could not be saved in this browser.', 'error');
+  }
+  analysisProfile._printProfile = profile;
+  await refreshOutcome();
+}
+
+// After any change to the profile, material or chamber.
+async function refreshOutcome() {
+  renderOutcomeAdvanced();
+  if (!outcomeEngine.isActive()) return;
+  const summary = document.getElementById('outcomeSummary');
+  if (summary) summary.innerHTML = '<div class="outcome-summary">Updating...</div>';
+  if (!await rerunOutcome(analysisManager, outcomeEngine)) return;
+  heatmapLayerStats = {};
+  Diagnostics.scan(parser);
+  Diagnostics.scanDeep();
+  updateDiagnosticBadge();
+  // the list runs every engine, so only redraw it if they all already have
+  if (analysisManager.isAllAnalyzed()) renderAnalysisPanel();
+  else renderOutcomeSummary();
+  viewer.clearBuffers();
+  if (currentView === 'visual') viewer.render(viewer.currentLayer);
+}
+
 function renderAnalysisPanel() {
+  renderOutcomeSummary();
   const container = document.getElementById('analysisResults');
   if (!container) return;
 
@@ -2037,7 +2086,7 @@ function renderAnalysisPanel() {
     grouped[f.engine].push(f);
   }
 
-  const ENGINE_LABELS = { motion: 'Motion Reality', structural: 'Structural Integrity', thermal: 'Thermal Dynamics', retraction: 'Retraction Quality', flow: 'Flow Rate' };
+  const ENGINE_LABELS = { outcome: 'Will It Print', motion: 'Motion Reality', structural: 'Structural Integrity', thermal: 'Thermal Dynamics', retraction: 'Retraction Quality', flow: 'Flow Rate' };
   const SEVERITY_ICON = { critical: '\u2B24', warning: '\u26A0', info: '\u2139' };
   const SEVERITY_CLASS = { critical: 'severity-critical', warning: 'severity-warning', info: 'severity-info' };
 
@@ -2063,7 +2112,8 @@ function renderAnalysisPanel() {
     }
   }
 
-  for (const [engineName, engineFindings] of Object.entries(grouped)) {
+  const ordered = Object.entries(grouped).sort(([a], [b]) => (b === 'outcome') - (a === 'outcome'));
+  for (const [engineName, engineFindings] of ordered) {
     const label = ENGINE_LABELS[engineName] || engineName;
     html += '<div class="analysis-engine">' +
       '<div class="analysis-engine-header" onclick="toggleAnalysisEngine(\'' + engineName + '\')">' +
@@ -2076,14 +2126,13 @@ function renderAnalysisPanel() {
     for (const finding of engineFindings) {
       const icon = SEVERITY_ICON[finding.severity] || '';
       const cls = SEVERITY_CLASS[finding.severity] || '';
-      const desc = (finding.description || '').replace(/"/g, '&quot;');
-      const suggestion = (finding.suggestion || '').replace(/"/g, '&quot;');
-      const tipDesc = (finding.description || '').replace(/</g, '&lt;');
-      const tipSugg = (finding.suggestion || '').replace(/</g, '&lt;');
+      const desc = escapeOutcome(finding.description || '');
+            const tipDesc = desc;
+      const tipSugg = escapeOutcome(finding.suggestion || '');
       html += '<div class="analysis-finding ' + cls + '" onclick="navigateToFinding(\'' + finding.id + '\')">' +
         '<span class="finding-icon">' + icon + '</span>' +
         '<div class="finding-text">' +
-          '<div class="finding-title">' + finding.title + '</div>' +
+          '<div class="finding-title">' + escapeOutcome(finding.title) + '</div>' +
           '<div class="finding-desc">' + desc + '</div>' +
           '<div class="finding-tooltip">' +
             '<div class="finding-tooltip-desc">' + tipDesc + '</div>' +
@@ -2120,11 +2169,9 @@ function renderThresholds() {
 
   const DEFS = [
     {
-      group: 'Layer Bond',
-      hint: 'How well layers stick together. Lower values = weaker bond.',
+      group: 'Cooling',
+      hint: 'Layers that finish too quickly have no time to set.',
       items: [
-        { key: 'layer-bond-overlap', label: 'Overlap %', hint: 'Fraction of extrusion overlapping layer below (0\u20131)',
-          fields: [{ level: 'warning', prefix: 'Warn below' }, { level: 'critical', prefix: 'Critical below' }] },
         { key: 'layer-bond-cooling', label: 'Layer time (s)', hint: 'Total time to print a layer before next layer arrives',
           fields: [{ level: 'warning', prefix: 'Warn below' }, { level: 'critical', prefix: 'Critical below' }] },
       ],
@@ -2186,6 +2233,7 @@ function onMaterialChange(type) {
     analysisProfile.material = getMaterialProfile(type);
   }
   analysisProfile._manualMaterial = true;
+  refreshOutcome();
   const inferred = document.getElementById('analysisMaterialInferred');
   if (inferred) inferred.textContent = '(manual)';
 }
@@ -2225,6 +2273,7 @@ function loadMaterialProfileFile(input) {
 
       analysisProfile.material = merged;
       analysisProfile._manualMaterial = true;
+      refreshOutcome();
       showToast('Material profile "' + custom.name + '" loaded');
       renderCustomMaterials();
     } catch (err) {
@@ -2269,6 +2318,7 @@ function onAnalysisDepthChange(value) {
 function onChamberTypeChange(value) {
   if (!analysisProfile.environment) analysisProfile.environment = {};
   analysisProfile.environment.chamberType = value;
+  refreshOutcome();
 }
 
 function navigateToFinding(findingId) {

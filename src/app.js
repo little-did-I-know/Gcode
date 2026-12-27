@@ -34,6 +34,8 @@ const thermalAnalyzer = new ThermalAnalyzer();
 const retractionAnalyzer = new RetractionAnalyzer();
 const flowAnalyzer = new FlowAnalyzer();
 const analysisManager = new AnalysisManager();
+const outcomeEngine = new OutcomeEngine();
+analysisManager.register(outcomeEngine);
 analysisManager.register(motionAnalyzer);
 analysisManager.register(structuralAnalyzer);
 analysisManager.register(thermalAnalyzer);
@@ -230,7 +232,7 @@ async function setColorMode(mode) {
   // Ensure the engine for this overlay has been analyzed (async to avoid freeze)
   const engine = analysisManager._overlayMap.get(mode);
   if (engine && !analysisManager.isAnalyzed(engine.name)) {
-    const ENGINE_LABELS = { structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
+    const ENGINE_LABELS = { outcome: 'Will It Print', structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
     const label = ENGINE_LABELS[engine.name] || engine.name;
     // Show loading overlay on the 3D canvas area (visible on Visual tab)
     const canvasArea = document.querySelector('.viewer-canvas-area');
@@ -323,14 +325,26 @@ function getHeatmapLayerStats(layerNum) {
   return stats;
 }
 
+// What the print simulation needs beyond the parsed moves
+function setSimulationSources() {
+  analysisProfile._parsedLines = parser.lines;
+  analysisProfile._layers = parser.layers;
+  analysisProfile._strandStateAt = i => parser.strandStateAt(i);
+  analysisProfile._filamentDiameters = parser.filamentDiameters;
+  analysisProfile._printProfile = loadProfile(localStorage);
+}
+
 function runEagerAnalysis() {
   const inferredMaterial = inferMaterial(parser.lines);
   if (!analysisProfile._manualMaterial) {
     analysisProfile.material = getMaterialProfile(inferredMaterial);
   }
   analysisProfile.printer = { ...motionAnalyzer.profile };
-  analysisProfile._parsedLines = parser.lines;
+  setSimulationSources();
   analysisManager.analyzeEager(parser.layerMoves, analysisProfile);
+  outcomeEngine.clear();
+  renderOutcomeSummary();
+  renderOutcomeAdvanced();
   heatmapLayerStats = {};
   if (typeof Diagnostics !== 'undefined') {
     Diagnostics.scan(parser);
@@ -348,13 +362,13 @@ async function runAnalysis() {
     analysisProfile.material = getMaterialProfile(inferredMaterial);
   }
   analysisProfile.printer = { ...motionAnalyzer.profile };
-  analysisProfile._parsedLines = parser.lines;
+  setSimulationSources();
 
   const container = document.getElementById('analysisResults');
   if (container) {
     container.innerHTML = '<div class="analysis-progress"><div class="bar-label" id="analysisLabel">Analyzing...</div><div class="bar-wrap"><div class="bar-fill" id="analysisBar" style="width:0%"></div></div></div>';
   }
-  const ENGINE_LABELS = { structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
+  const ENGINE_LABELS = { outcome: 'Will It Print', structural: 'Structural', thermal: 'Thermal', retraction: 'Retraction', motion: 'Motion', flow: 'Flow' };
   await analysisManager.analyzeAllAsync(parser.layerMoves, analysisProfile, (info) => {
     const label = document.getElementById('analysisLabel');
     const bar = document.getElementById('analysisBar');
@@ -600,3 +614,7 @@ window.addEventListener('keydown', e => {
 
 applyTheme(getPreferredTheme());
 initWarpControls();
+
+renderOutcomeAdvanced();
+bindAdvanced(document.getElementById('outcomeAdvanced'), () => loadProfile(localStorage), onPrintProfileChange, message => showToast(message, 'error'), () => measureContext(
+  outcomeEngine.getSummary(), analysisProfile.material?.type, loadProfile(localStorage).values, analysisProfile.environment?.chamberType));

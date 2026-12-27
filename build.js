@@ -18,12 +18,19 @@ const FILES = [
   'line-diff.js',
   'gcode-dictionary.js',
   'material-profiles.js',      // NEW - no deps
+  'print-conditions.js',
+  'print-profile.js',
+  'thermal-model.js',
+  'support-geometry.js',
+  'outcome-physics.js',
   'motion-analyzer.js',
   'analysis-manager.js',        // NEW - no deps
   'structural-analyzer.js',     // NEW - depends on material-profiles
   'thermal-analyzer.js',        // NEW - depends on material-profiles
   'retraction-analyzer.js',
   'flow-analyzer.js',
+  'outcome-engine.js',
+  'outcome-ui.js',
   'fan-profile.js',
   'diagnostics.js',
   'insights.js',
@@ -55,7 +62,7 @@ for (const file of FILES) {
   // Strip ES module syntax: remove import lines, strip export keyword from declarations
   code = code.replace(/^import\s.+$/gm, '');
   code = code.replace(/^export\s+default\s+/gm, '');
-  code = code.replace(/^export\s+(?=(class|function|const|let|var)\s)/gm, '');
+  code = code.replace(/^export\s+(?=(async\s+function|class|function|const|let|var)\s)/gm, '');
   code = code.replace(/^export\s*\{[^}]*\}\s*;?\s*$/gm, '');
   js += code + '\n';
 }

@@ -1,3 +1,10 @@
+// Grinding comes from the gears pulling the same filament again and again, so
+// retractions are counted per stretch of filament one retraction long. Cura caps
+// that at 90; no measured damage point was found, so 25 is a judgment call.
+const MAX_RETRACTIONS_PER_STRETCH = 25;
+const FIRMWARE_RETRACT_MM = 0.8; // G10 carries no length
+const MAX_TOOL = 31; // higher T numbers are printer commands, not filaments
+
 export class RetractionAnalyzer {
   constructor() {
     this.name = 'retraction';
@@ -76,6 +83,19 @@ export class RetractionAnalyzer {
       relativeE = hasNegativeE;
     }
     let retracted = false;
+    // Filament position and furthest point fed, kept separately for each tool
+    const spools = new Map();
+    let tool = 0;
+    const spool = () => {
+      if (!spools.has(tool)) spools.set(tool, { pos: 0, fed: 0 });
+      return spools.get(tool);
+    };
+    let current = null; // the retraction being made, which a wipe may split over lines
+    const retract = (i, length) => {
+      current = { lineIndex: i, type: 'retract', x: currentX, y: currentY, tool, fed: spool().fed, length };
+      events.push(current);
+      retracted = true;
+    };
 
     for (let i = 0; i < lines.length; i++) {
       const line = lines[i].trim();
@@ -97,17 +117,20 @@ export class RetractionAnalyzer {
         continue;
       }
 
+      const toolMatch = cmd.match(/^T(\d+)\b/i);
+      if (toolMatch && Number(toolMatch[1]) <= MAX_TOOL) {
+        tool = Number(toolMatch[1]);
+        continue;
+      }
+      if (cmd.match(/^G92\b/i)) {
+        const e = cmd.match(/E([-\d.]+)/i);
+        if (e) currentE = parseFloat(e[1]);
+        continue;
+      }
+
       // Firmware retraction
       if (cmd.match(/^G10\b/i)) {
-        if (!retracted) {
-          events.push({
-            lineIndex: i,
-            type: 'retract',
-            x: currentX,
-            y: currentY,
-          });
-          retracted = true;
-        }
+        if (!retracted) retract(i, FIRMWARE_RETRACT_MM);
         continue;
       }
 
@@ -125,9 +148,8 @@ export class RetractionAnalyzer {
         continue;
       }
 
-      // G0/G1 moves
-      const g01Match = cmd.match(/^G[01]\b/i);
-      if (!g01Match) continue;
+      // Moves, arcs included: they feed filament too
+      if (!cmd.match(/^G[0-3]\b/i)) continue;
 
       // Parse parameters
       const params = {};
@@ -155,17 +177,14 @@ export class RetractionAnalyzer {
           currentE = params.E;
         }
 
+        const filament = spool();
+        filament.pos += eDelta;
+        filament.fed = Math.max(filament.fed, filament.pos);
+
         // Retraction: negative E (includes wipe moves with XY, e.g. BambuStudio)
         if (eDelta < -0.001) {
-          if (!retracted) {
-            events.push({
-              lineIndex: i,
-              type: 'retract',
-              x: currentX,
-              y: currentY,
-            });
-            retracted = true;
-          }
+          if (!retracted) retract(i, -eDelta);
+          else if (current) current.length -= eDelta;
         }
         // Deretraction: positive E, no XY movement (prime move)
         else if (eDelta > 0.001 && !hasX && !hasY) {
@@ -262,6 +281,24 @@ export class RetractionAnalyzer {
       if (!coverageGrid.has(this._cellKey(x, y, cellSize))) return false;
     }
     return true;
+  }
+
+  // --- Where a string would show ---
+
+  // A travel shows when it crosses an outer wall, or runs outside all of them
+  // (between two parts). Inside the walls a string is hidden in the part.
+  _travelShows(move, walls) {
+    const side = (ax, ay, bx, by, px, py) => Math.sign((bx - ax) * (py - ay) - (by - ay) * (px - ax));
+    const midX = (move.x1 + move.x2) / 2;
+    const midY = (move.y1 + move.y2) / 2;
+    let inside = false;
+    for (const w of walls) {
+      if (side(move.x1, move.y1, move.x2, move.y2, w.x1, w.y1) * side(move.x1, move.y1, move.x2, move.y2, w.x2, w.y2) < 0 &&
+          side(w.x1, w.y1, w.x2, w.y2, move.x1, move.y1) * side(w.x1, w.y1, w.x2, w.y2, move.x2, move.y2) < 0) return true;
+      // even-odd test for the midpoint: walls to its right
+      if ((w.y1 > midY) !== (w.y2 > midY) && midX < w.x1 + (midY - w.y1) / (w.y2 - w.y1) * (w.x2 - w.x1)) inside = !inside;
+    }
+    return !inside;
   }
 
   // --- Context-Aware Threshold Logic ---
@@ -371,14 +408,6 @@ export class RetractionAnalyzer {
     // Step 2: Build retraction index lookup
     const retractionLineIndices = this._buildRetractionIndexMap(events);
 
-    // Build a map of deretraction events by lineIndex for blob detection
-    const deretractionLineIndices = new Set();
-    for (const evt of events) {
-      if (evt.type === 'deretract') {
-        deretractionLineIndices.add(evt.lineIndex);
-      }
-    }
-
     // Step 3: Build retraction event grid for density overlay (cellSize 2mm)
     const cellSize = 2;
     const retractionGrid = new Map(); // cellKey -> count
@@ -397,20 +426,10 @@ export class RetractionAnalyzer {
       const moves = layerMoves[layerNum];
       if (!moves || moves.length === 0) continue;
 
-      // Per-layer retraction clustering for excessive-retractions detection
-      // Collect retraction events that fall within this layer's line range (once per layer)
-      const firstLineIdx = moves[0].lineIndex;
-      const lastLineIdx = moves[moves.length - 1].lineIndex;
-      const layerRetractionPositions = [];
-      for (const evt of events) {
-        if (evt.type === 'retract' && evt.lineIndex >= firstLineIdx && evt.lineIndex <= lastLineIdx) {
-          layerRetractionPositions.push(evt);
-        }
-      }
-
       // Build coverage grid from previous layer for stringing suppression
       const prevLayerMoves = li > 0 ? layerMoves[layerNums[li - 1]] : null;
       const coverageGrid = this._buildCoverageGrid(prevLayerMoves, cellSize);
+      const outerWalls = moves.filter(m => m.extrude && /^(WALL-OUTER|OVERHANG)$/i.test(m.type || ''));
 
       for (let mi = 0; mi < moves.length; mi++) {
         const move = moves[mi];
@@ -450,7 +469,8 @@ export class RetractionAnalyzer {
 
           // Check if retracted for this travel
           const travelRetracted = precedingExtrusionLineIndex >= 0 &&
-            this._hasRetractionBetween(retractionLineIndices, precedingExtrusionLineIndex, move.lineIndex);
+            // up to and including this line: a wipe retracts while it moves
+            this._hasRetractionBetween(retractionLineIndices, precedingExtrusionLineIndex, move.lineIndex + 1);
 
           // Context-aware threshold and risk multiplier
           const ctx = this._getRetractionThreshold(moves, mi, travelDist);
@@ -468,7 +488,8 @@ export class RetractionAnalyzer {
           });
 
           // Missing retraction detection (context-aware)
-          if (!ctx.suppress && !overMaterial && travelDist > ctx.threshold && precedingExtrusionLineIndex >= 0 && !travelRetracted) {
+          if (!ctx.suppress && !overMaterial && travelDist > ctx.threshold && precedingExtrusionLineIndex >= 0 && !travelRetracted &&
+              this._travelShows(move, outerWalls)) {
             this._addFinding(ctx.severity, 'missing-retraction', layerNum, mi, move,
               'Missing retraction before travel move',
               `Travel of ${travelDist.toFixed(1)}mm without retraction on layer ${layerNum}. This may cause stringing.`,
@@ -478,135 +499,42 @@ export class RetractionAnalyzer {
         }
 
       }
-
-      // Excessive retraction detection: cluster spatially within 5mm radius
-      this._detectExcessiveRetractions(layerRetractionPositions, layerNum, moves);
-
-      // Blob/zit prediction
-      this._detectBlobRisk(moves, layerNum, events, retractionLineIndices, deretractionLineIndices);
     }
+
+    this._detectExcessiveRetractions(events, layerMoves, layerNums);
   }
 
   // --- Finding Detectors ---
 
-  /**
-   * Cluster retraction events spatially per layer (within 5mm radius)
-   * and flag clusters with > 5 retractions.
-   */
-  _detectExcessiveRetractions(retractionPositions, layerNum, moves) {
-    if (retractionPositions.length <= 5) return;
+  // One finding each time the count on a stretch of filament passes the limit.
+  _detectExcessiveRetractions(events, layerMoves, layerNums) {
+    const layers = layerNums.filter(n => layerMoves[n]?.length);
+    const histories = new Map(); // tool -> { fed: [], start, over }
+    let li = 0;
 
-    // Simple clustering: for each retraction, count others within 5mm
-    const radius = 5;
-    const visited = new Set();
-    const clusters = [];
+    for (const evt of events) {
+      if (evt.type !== 'retract') continue;
+      if (!histories.has(evt.tool)) histories.set(evt.tool, { fed: [], start: 0, over: false });
+      const h = histories.get(evt.tool);
+      h.fed.push(evt.fed);
+      while (evt.fed - h.fed[h.start] > evt.length + 1e-6) h.start++;
+      const count = h.fed.length - h.start;
 
-    for (let i = 0; i < retractionPositions.length; i++) {
-      if (visited.has(i)) continue;
-      const cluster = [i];
-      visited.add(i);
+      const over = count > MAX_RETRACTIONS_PER_STRETCH;
+      const isNew = over && !h.over;
+      h.over = over;
+      if (!isNew || layers.length === 0) continue;
 
-      for (let j = i + 1; j < retractionPositions.length; j++) {
-        if (visited.has(j)) continue;
-        const dist = Math.hypot(
-          retractionPositions[j].x - retractionPositions[i].x,
-          retractionPositions[j].y - retractionPositions[i].y
-        );
-        if (dist <= radius) {
-          cluster.push(j);
-          visited.add(j);
-        }
-      }
+      while (li + 1 < layers.length && layerMoves[layers[li + 1]][0].lineIndex <= evt.lineIndex) li++;
+      const moves = layerMoves[layers[li]];
+      let mi = 0;
+      while (mi + 1 < moves.length && moves[mi + 1].lineIndex <= evt.lineIndex) mi++;
 
-      if (cluster.length > 5) {
-        // Compute cluster center
-        let cx = 0, cy = 0;
-        for (const idx of cluster) {
-          cx += retractionPositions[idx].x;
-          cy += retractionPositions[idx].y;
-        }
-        cx /= cluster.length;
-        cy /= cluster.length;
-
-        clusters.push({ cx, cy, count: cluster.length });
-      }
-    }
-
-    for (const cluster of clusters) {
-      // Find nearest move for finding location
-      let refMove = moves[0];
-      let refMoveIdx = 0;
-      let bestDist = Infinity;
-      for (let mi = 0; mi < moves.length; mi++) {
-        const m = moves[mi];
-        const mx = (m.x1 + m.x2) / 2;
-        const my = (m.y1 + m.y2) / 2;
-        const d = Math.hypot(mx - cluster.cx, my - cluster.cy);
-        if (d < bestDist) {
-          bestDist = d;
-          refMove = m;
-          refMoveIdx = mi;
-        }
-      }
-
-      this._addFinding('warning', 'excessive-retractions', layerNum, refMoveIdx, refMove,
-        'Excessive retractions in small area',
-        `${cluster.count} retractions clustered within 5mm radius at (${cluster.cx.toFixed(1)}, ${cluster.cy.toFixed(1)}) on layer ${layerNum}. This can cause filament grinding.`,
-        'Reduce travel moves in this area or enable combing/avoid-crossing-perimeters in slicer.',
-        { count: cluster.count, centerX: cluster.cx, centerY: cluster.cy });
-    }
-  }
-
-  /**
-   * Find deretraction events followed by outer/inner wall extrusion moves.
-   * Outer wall = warning, inner wall = info, non-wall = skip.
-   */
-  _detectBlobRisk(moves, layerNum, events, retractionLineIndices, deretractionLineIndices) {
-    for (let mi = 0; mi < moves.length; mi++) {
-      const move = moves[mi];
-
-      // Only interested in extrusion moves that follow a travel
-      if (!move.extrude) continue;
-
-      // Check if there was a deretraction before this move
-      // Look for deretraction between this move's lineIndex and preceding move
-      let precedingLineIndex = -1;
-      if (mi > 0) {
-        precedingLineIndex = moves[mi - 1].lineIndex;
-      }
-
-      if (precedingLineIndex < 0) continue;
-
-      // Check if any deretraction event occurred between the preceding move and this one
-      let hasDeretraction = false;
-      for (const dLineIdx of deretractionLineIndices) {
-        if (dLineIdx > precedingLineIndex && dLineIdx <= move.lineIndex) {
-          hasDeretraction = true;
-          break;
-        }
-      }
-
-      if (!hasDeretraction) continue;
-
-      // Check move type for wall classification
-      const typeUpper = (move.type || '').toUpperCase();
-      const isOuterWall = typeUpper.includes('WALL-OUTER') || typeUpper.includes('OUTER');
-      const isInnerWall = typeUpper.includes('WALL-INNER') || typeUpper.includes('INNER');
-
-      if (isOuterWall) {
-        this._addFinding('warning', 'blob-risk', layerNum, mi, move,
-          'Potential blob/zit on outer wall',
-          `Deretraction before outer wall extrusion at (${move.x1.toFixed(1)}, ${move.y1.toFixed(1)}) on layer ${layerNum}. This can cause a visible surface defect.`,
-          'Use "retract on layer change" and adjust extra restart distance. Consider using z-seam alignment.',
-          { wallType: 'outer' });
-      } else if (isInnerWall) {
-        this._addFinding('info', 'blob-risk', layerNum, mi, move,
-          'Potential blob on inner wall',
-          `Deretraction before inner wall extrusion at (${move.x1.toFixed(1)}, ${move.y1.toFixed(1)}) on layer ${layerNum}.`,
-          'Usually not visible, but consider adjusting extra restart distance if quality issues appear.',
-          { wallType: 'inner' });
-      }
-      // Non-wall types: skip (no finding)
+      this._addFinding('warning', 'excessive-retractions', layers[li], mi, moves[mi],
+        'Same filament retracted many times',
+        `${count} retractions within ${evt.length.toFixed(1)}mm of filament on layer ${layers[li]}. The gears pull the same spot again and again, which can grind it.`,
+        'Set a maximum retraction count or a longer minimum travel for retraction in your slicer.',
+        { count, filamentWindow: evt.length });
     }
   }
 

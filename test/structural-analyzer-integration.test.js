@@ -50,10 +50,7 @@ describe('Analysis Pipeline Integration', () => {
 
     assert.ok(overlays.find(o => o.id === 'actual-speed'), 'Missing actual-speed overlay');
     assert.ok(overlays.find(o => o.id === 'speed-delta'), 'Missing speed-delta overlay');
-    assert.ok(overlays.find(o => o.id === 'layer-bond'), 'Missing layer-bond overlay');
 
-    const bondVal = manager.getOverlayValue('layer-bond', 1, 0);
-    assert.ok(typeof bondVal === 'number');
   });
 
   it('detects aligned seams when all layers start at same position', async () => {
@@ -84,48 +81,6 @@ describe('Analysis Pipeline Integration', () => {
     await parser.parseAsync(gcode, 'test.gcode');
     const materialType = inferMaterial(parser.lines);
     assert.strictEqual(materialType, 'PETG');
-  });
-
-  it('configurable thresholds change finding count', async () => {
-    const gcode = [
-      'M104 S210',
-      ';LAYER:0',
-      ';TYPE:WALL-OUTER',
-      'G1 X0 Y0 Z0.2 E1 F3000',
-      'G1 X50 Y0 E2 F3000',
-      ';LAYER:1',
-      ';TYPE:WALL-OUTER',
-      'G1 X100 Y100 Z0.4 E3 F3000',
-      'G1 X150 Y100 E4 F3000',
-    ].join('\n');
-
-    const parser = new GcodeParser();
-    await parser.parseAsync(gcode, 'test.gcode');
-
-    const structural = new StructuralAnalyzer();
-
-    // Run with very strict thresholds
-    const strictProfile = {
-      printer: {},
-      material: getMaterialProfile('PLA'),
-      thresholds: { ...DEFAULT_THRESHOLDS, 'layer-bond-overlap': { critical: 0.99, warning: 0.999 } },
-    };
-    structural.analyze(parser.layerMoves, strictProfile);
-    const strictFindings = structural.getFindings().filter(f => f.category === 'layer-bond');
-
-    // Run with very lenient thresholds
-    structural.clear();
-    const lenientProfile = {
-      printer: {},
-      material: getMaterialProfile('PLA'),
-      thresholds: { ...DEFAULT_THRESHOLDS, 'layer-bond-overlap': { critical: 0.01, warning: 0.02 } },
-    };
-    structural.analyze(parser.layerMoves, lenientProfile);
-    const lenientFindings = structural.getFindings().filter(f => f.category === 'layer-bond');
-
-    // Strict should produce more findings than lenient
-    assert.ok(strictFindings.length >= lenientFindings.length,
-      'Strict thresholds (' + strictFindings.length + ') should produce >= findings than lenient (' + lenientFindings.length + ')');
   });
 
   it('inferMaterial detects material from slicer comment', async () => {

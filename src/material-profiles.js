@@ -456,7 +456,6 @@ export const MATERIAL_PROFILES = {
 };
 
 export const DEFAULT_THRESHOLDS = {
-  'layer-bond-overlap':      { critical: 0.10, warning: 0.25 },
   'layer-bond-cooling':      { critical: 1.0,  warning: 2.0 },
   'wall-seam-alignment':     { warning: 3.0 },
   'wall-gap-size':           { critical: 1.5,  warning: 0.8 },
@@ -464,7 +463,7 @@ export const DEFAULT_THRESHOLDS = {
   'warp-tolerance':          { critical: 0.8, warning: 0.4 },
 };
 
-function matchFilamentName(fc) {
+export function matchFilamentName(fc) {
   // Check specific variants before base types
   if (fc.includes('PPS-CF') || fc.includes('PPS')) return 'PPS-CF';
   if (fc.includes('PPA-CF') || fc.includes('PPA')) return 'PPA-CF';

@@ -54,6 +54,11 @@ export class AnalysisManager {
     }
   }
 
+  invalidate(engineName) {
+    this._analyzed.delete(engineName);
+    this._statsCache = {};
+  }
+
   isAnalyzed(engineName) {
     return this._analyzed.has(engineName);
   }
@@ -69,7 +74,7 @@ export class AnalysisManager {
     if (!engine) return;
     const { layerMoves, profile } = this._storedArgs;
     if (typeof engine.analyzeAsync === 'function') {
-      await engine.analyzeAsync(layerMoves, profile, onProgress);
+      if (await engine.analyzeAsync(layerMoves, profile, onProgress) === false) return; // superseded
     } else {
       engine.analyze(layerMoves, profile);
     }
@@ -87,7 +92,7 @@ export class AnalysisManager {
         if (onProgress) onProgress({ engine: engine.name, engineProgress: p, overall: (i + p) / toRun.length });
       };
       if (typeof engine.analyzeAsync === 'function') {
-        await engine.analyzeAsync(layerMoves, profile, engineProgress);
+        if (await engine.analyzeAsync(layerMoves, profile, engineProgress) === false) continue; // superseded
       } else {
         engine.analyze(layerMoves, profile);
       }
@@ -115,7 +120,7 @@ export class AnalysisManager {
         if (onProgress) onProgress({ engine: engine.name, engineProgress: p, overall: (i + p) / this.engines.length });
       };
       if (typeof engine.analyzeAsync === 'function') {
-        await engine.analyzeAsync(layerMoves, profile, engineProgress);
+        if (await engine.analyzeAsync(layerMoves, profile, engineProgress) === false) continue; // superseded
       } else {
         engine.analyze(layerMoves, profile);
       }
