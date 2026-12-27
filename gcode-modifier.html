@@ -7939,6 +7939,7 @@ class StructuralAnalyzer {
 
 
 
+
 const EXPOSURE_FACTORS = {
   'WALL-OUTER': 1.0, 'OUTER WALL': 1.0,
   'WALL-INNER': 0.7, 'INNER WALL': 0.7,
@@ -8100,42 +8101,16 @@ class ThermalAnalyzer {
     return dist;
   }
 
-  // --- Fan State Tracking ---
-
-  _parseFanStates(lines) {
-    const states = {};
-    let currentLayer = -1;
-    let currentSpeed = 0;
-    let hasFanCommand = false;
-
-    for (const line of lines) {
-      const trimmed = line.trim();
-      const layerMatch = trimmed.match(/^;LAYER:(\d+)/);
-      if (layerMatch) {
-        currentLayer = parseInt(layerMatch[1], 10);
-        if (hasFanCommand) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      const m106 = trimmed.match(/^M106\s+S([\d.]+)/i);
-      if (m106) {
-        currentSpeed = parseFloat(m106[1]) / 255;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = currentSpeed;
-        }
-        continue;
-      }
-      if (trimmed.match(/^M107/i)) {
-        currentSpeed = 0;
-        hasFanCommand = true;
-        if (currentLayer >= 0) {
-          states[currentLayer] = 0;
-        }
-      }
+  // Part fan over a layer, weighted by the length printed at each speed.
+  _layerFanSpeed(moves, events) {
+    let total = 0, weighted = 0;
+    for (const m of moves) {
+      if (!m.extrude) continue;
+      const length = Math.hypot(m.x2 - m.x1, m.y2 - m.y1);
+      total += length;
+      weighted += length * conditionsAt(events, m.lineIndex).fan;
     }
-    return states;
+    return total > 0 ? weighted / total : 0;
   }
 
   // --- Ambient Temperature Inference ---
@@ -8199,9 +8174,9 @@ class ThermalAnalyzer {
     const chamberFactor = chamberType === 'heated' ? 0.2 : chamberType === 'enclosed' ? 0.5 : 1.0;
 
     // Parse fan states if raw lines available
-    let fanStates = {};
+    let fanEvents = [];
     if (profile._parsedLines) {
-      fanStates = this._parseFanStates(profile._parsedLines);
+      fanEvents = scanConditions(profile._parsedLines);
     }
 
     // Infer ambient temp
@@ -8299,7 +8274,7 @@ class ThermalAnalyzer {
       }
       layerCoolingTimes.push({ layerNum, layerTime });
 
-      const fanSpeed = fanStates[layerNum] ?? 0;
+      const fanSpeed = this._layerFanSpeed(moves, fanEvents);
       const fanBoost = 1 + fanSpeed * (material.coolingSensitivity || 0.5);
 
       // Snapshot temperature at layer start (after between-layer cooling).
@@ -8747,9 +8722,9 @@ class ThermalAnalyzer {
     const chamberFactor = chamberType === 'heated' ? 0.2 : chamberType === 'enclosed' ? 0.5 : 1.0;
 
     // Parse fan states if raw lines available
-    let fanStates = {};
+    let fanEvents = [];
     if (profile._parsedLines) {
-      fanStates = this._parseFanStates(profile._parsedLines);
+      fanEvents = scanConditions(profile._parsedLines);
     }
 
     // Infer ambient temp
@@ -8843,7 +8818,7 @@ class ThermalAnalyzer {
       }
       layerCoolingTimes.push({ layerNum, layerTime });
 
-      const fanSpeed = fanStates[layerNum] ?? 0;
+      const fanSpeed = this._layerFanSpeed(moves, fanEvents);
       const fanBoost = 1 + fanSpeed * (material.coolingSensitivity || 0.5);
 
       _layerTemp.set(temperature);
@@ -9793,42 +9768,17 @@ class FlowAnalyzer {
 
   // --- Layer Height Helpers ---
 
-  _computeLayerHeights(layerMoves, layerNums, profile) {
-    // Use profile-provided layer heights if available
-    if (profile._layerHeights) return profile._layerHeights;
-
+  // Height from each layer's Z, for slicers that write none with their paths.
+  _computeLayerHeights(layers) {
     const heights = {};
-    const defaultHeight = 0.2;
-
-    // Attempt to compute from zHeight differences between consecutive layers
-    for (let i = 0; i < layerNums.length; i++) {
-      const layerNum = layerNums[i];
-      const moves = layerMoves[layerNum];
-      if (!moves || moves.length === 0) {
-        heights[layerNum] = defaultHeight;
-        continue;
-      }
-
-      // Try to get zHeight from first move of this layer
-      const thisZ = moves[0].z ?? moves[0].zHeight;
-      if (thisZ != null && i > 0) {
-        const prevLayerNum = layerNums[i - 1];
-        const prevMoves = layerMoves[prevLayerNum];
-        if (prevMoves && prevMoves.length > 0) {
-          const prevZ = prevMoves[0].z ?? prevMoves[0].zHeight;
-          if (prevZ != null) {
-            const diff = thisZ - prevZ;
-            if (diff > 0 && diff < 2) {
-              heights[layerNum] = diff;
-              continue;
-            }
-          }
-        }
-      }
-
-      heights[layerNum] = defaultHeight;
+    let below = 0;
+    for (const { number, zHeight } of layers) {
+      if (!(zHeight > 0)) continue;
+      if (zHeight < below) below = 0; // the next object starts on the bed
+      const height = zHeight - below;
+      if (height > 0 && height < 2) heights[number] = height;
+      below = zHeight;
     }
-
     return heights;
   }
 
@@ -9852,14 +9802,14 @@ class FlowAnalyzer {
     if (layerNums.length === 0) return;
 
     // Compute layer heights
-    const layerHeights = this._computeLayerHeights(layerMoves, layerNums, profile);
+    const layerHeights = this._computeLayerHeights(profile._layers || []);
 
     // Per-layer analysis
     for (const layerNum of layerNums) {
       const moves = layerMoves[layerNum];
       if (!moves || moves.length === 0) continue;
 
-      const layerHeight = layerHeights[layerNum] ?? 0.2;
+      const fromZ = layerHeights[layerNum] ?? 0.2;
 
       // Track per-layer aggregates for findings
       let worstFlow = 0;
@@ -9910,7 +9860,8 @@ class FlowAnalyzer {
         const moveTime = moveDistance / moveSpeed;
 
         const volumetricFlow = eLength * filamentArea / moveTime; // mm^3/s
-        const lineWidth = eLength * filamentArea / (layerHeight * moveDistance); // mm
+        const height = profile._strandStateAt?.(move.lineIndex).height || fromZ;
+        const lineWidth = eLength * filamentArea / (height * moveDistance); // mm
         const flowRatio = volumetricFlow / effectiveMaxFlow; // 0..1+
 
         this._overlayData.set(`${layerNum}:${mi}`, {
