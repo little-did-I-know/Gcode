@@ -23,6 +23,12 @@ It works in the light theme too:
 |---|---|---|---|
 | ![Two-color cube, light theme](screenshots/30-part-two-color-light.png) | ![Threaded screw, light theme](screenshots/31-part-screw-light.png) | ![MultiBoard plate, light theme](screenshots/32-part-multiboard-light.png) | ![Arch, light theme](screenshots/33-part-arch-light.png) |
 
+## Tweaks
+
+Change the **nozzle temperature** or **part fan speed** over a range of layers without slicing again. The export review shows the Will It Print result before and after. [How to use tweaks](../../wiki/Tweaks).
+
+![A tweak holds your value on a range of layers, then puts the file's value back](screenshots/37-tweak-diagram.png)
+
 ## Features
 
 | | |
@@ -52,6 +58,8 @@ It works in the light theme too:
 
 > PrusaSlicer exports binary G-code by default. Uncheck the binary option in preferences to export plain `.gcode`.
 
+> 🔵 **Note:** Colored marks in this documentation always have a word next to them: 🔵 Note, 🟢 Tip, 🟠 Check this, 🔴 Warning.
+
 ## For Developers
 
 Source lives in `src/` as ES modules. A zero-dependency build script inlines everything into a single `gcode-modifier.html`.
@@ -62,6 +70,15 @@ node --test              # run tests
 ```
 
 Edit files in `src/`, not `gcode-modifier.html` directly. Run both commands before committing.
+
+The [printer test](companion/README.md) for the live companion is in `companion/`.
+
+### Making a release
+
+1. Merge your work into `main`.
+2. Push a version tag, for example `git tag v1.0.0` and then `git push origin v1.0.0`.
+3. GitHub builds a **draft** release with `gcode-modifier.html` attached.
+4. Check the draft, then publish it.
 
 ## Documentation
 
